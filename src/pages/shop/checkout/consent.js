@@ -239,4 +239,12 @@ export function track(name, data = {}) {
       revenue_value: value, currency: 'EUR', ...(name === 'purchase' ? { transaction_id: String(data.order_number), event_id: `order-${data.order_number}` } : {}) });
   }
 }
+/** Banner/sectie gezien of aangeklikt (GA4 view_promotion / select_promotion), alleen als GA4 geladen is (toestemming). */
+export function trackPromotion(name, promo = {}) {
+  if (!['view_promotion', 'select_promotion'].includes(name)) return;
+  dlog('event', name, { id: promo.id || null });
+  if (S.loaded.has('ga4') && window.gtag) {
+    window.gtag('event', name, { promotion_id: promo.id, promotion_name: promo.name || undefined, creative_slot: promo.slot || undefined, send_to: S.cfg?.pixels?.ga4?.id });
+  }
+}
 export const _test = { S, reset: () => { S.slug = null; S.cfg = null; S.choice = null; S.loaded.clear(); S.injected.clear(); S.listeners.clear(); S.debug = null; S.log = []; } };

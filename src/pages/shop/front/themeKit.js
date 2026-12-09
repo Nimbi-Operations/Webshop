@@ -4,6 +4,7 @@
 
 import { proCss, proRefineCss } from './proCss';
 import { BASE_PATH } from '../../../config.js';
+import { shopLanguageCode } from './shopTexts';
 
 export const DEFAULT_THEME = {
   brand: { logo: null, logo_alt: null, logo_height: 36, favicon: null, show_name: true },
@@ -57,6 +58,7 @@ export function mergeTheme(t) {
   const colors = Object.fromEntries(Object.entries(DEFAULT_THEME.colors).map(([k, d]) => [k, hex(x.colors?.[k], d)]));
   return { ...DEFAULT_THEME, brand: m('brand'), colors, typography: m('typography'), buttons: m('buttons'), layout: m('layout'), announcement: m('announcement'),
     home: { sections: Array.isArray(x.home?.sections) ? x.home.sections.filter((s) => isObj(s) && s.type) : DEFAULT_THEME.home.sections },
+    translations: isObj(x.translations) ? x.translations : {}, // woordenlijsten per taal (shopTexts.js)
     menus: { ...DEFAULT_THEME.menus, ...(isObj(x.menus) ? x.menus : {}), header: Array.isArray(x.menus?.header) ? x.menus.header : [] },
     footer: { ...DEFAULT_THEME.footer, ...(isObj(x.footer) ? x.footer : {}), legal: { ...DEFAULT_THEME.footer.legal, ...(x.footer?.legal || {}) },
       auto: { ...DEFAULT_THEME.footer.auto, ...(isObj(x.footer?.auto) ? x.footer.auto : {}) } } };
@@ -89,6 +91,7 @@ export function linkHref(link) {
     case 'category': return v ? `/categorie/${/^[a-z0-9/-]+$/.test(String(link.slug || '')) ? link.slug : categorySlug(v)}` : null;
     case 'page': return v ? `/pagina/${encodeURIComponent(v)}` : null;
     case 'blog': return '/blog';
+    case 'brands': return '/merken'; // merkenoverzicht (catalogus)
     case 'search': return v ? `/?q=${encodeURIComponent(v)}` : null;
     case 'url':
       if (/^\/(?!\/)/.test(v)) return v;
@@ -100,8 +103,8 @@ export function linkHref(link) {
 export const isExternal = (href) => /^(https:|mailto:|tel:)/i.test(String(href || ''));
 /** Afbeeldingen: alleen https of onze eigen /api/files/. */
 // Productfoto's in de standaardstijl: hele foto zichtbaar (contain) met vaste marge, wit van de foto valt weg
-// in de vlakkleur (multiply). Zelfde aanpak als de pro-kaart, zodat elk product even groot en gecentreerd staat.
-export const PRODUCT_MEDIA = Object.freeze({ position: 'relative', aspectRatio: '4 / 5', overflow: 'hidden', background: 'var(--shop-surface, #f6f5f9)' });
+// op een witte achtergrond (multiply). Zelfde aanpak als de pro-kaart, zodat elk product even groot en gecentreerd staat.
+export const PRODUCT_MEDIA = Object.freeze({ position: 'relative', aspectRatio: '4 / 5', overflow: 'hidden', background: '#fff' });
 export const PRODUCT_IMG = Object.freeze({ position: 'absolute', inset: 0, width: '100%', height: '100%', boxSizing: 'border-box', padding: '6%', objectFit: 'contain', mixBlendMode: 'multiply', display: 'block' });
 /** Kleine productfoto (duim, suggestie, vergelijken): hele foto, witte achtergrond. */
 export const productThumb = (extra = {}) => ({ boxSizing: 'border-box', padding: '4%', objectFit: 'contain', background: '#fff', display: 'block', ...extra });
@@ -234,9 +237,12 @@ export function takePreviewFromUrl(slug) {
       u.searchParams.delete('preview');
       window.history.replaceState(null, '', `${u.pathname}${u.search}${u.hash}`);
     }
-    // ?lang=xx (hreflang-links): taal van de winkel kiezen.
-    const lang = { nl: 'nl', en: 'en', es: 'es-419', de: 'de', fr: 'fr' }[u.searchParams.get('lang')];
-    if (lang) window.localStorage.setItem('nimbi_language', lang);
+    // ?lang=xx (hreflang-links): taal van de winkel kiezen (es = Spanje, es-419 = Latijns-Amerika).
+    const lang = shopLanguageCode(u.searchParams.get('lang'));
+    if (lang && window.localStorage.getItem('nimbi_language') !== lang) {
+      window.localStorage.setItem('nimbi_language', lang);
+      window.dispatchEvent(new Event('nimbi:language-changed')); // tNL leest de nieuwe taal en laadt haar zinnen
+    }
   } catch { /* geen opslag */ }
   return ses.get(previewKey(slug));
 }

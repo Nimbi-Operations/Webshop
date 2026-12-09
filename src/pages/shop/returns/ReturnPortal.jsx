@@ -8,9 +8,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE_URL } from '../../../config.js';
 import { tNL, tNLt } from '../../../i18n/tNL';
+import { shopLocale } from '../front/shopTexts'; // datums in de taal van de bezoeker
 import { appConfirm } from '../../../components/ui/appDialog';
 import { shopSlug } from '../checkout/ui';
 import { merchantHidden } from '../merchantVisibility';
+import { returnPolicyLines } from '../levering';
 
 // Zelfde huisstijl als ShopPage.jsx (CSS-variabelen uit front/themeKit.js).
 const INK = 'var(--shop-text, #111)'; const SUB = 'var(--shop-muted, #6b7280)'; const LINE = 'var(--shop-border, #e5e7eb)'; const BG = 'var(--shop-surface, #fafafa)';
@@ -22,7 +24,7 @@ const card = { border: `1px solid ${LINE}`, padding: 16, marginBottom: 16, backg
 const OK = '#166534';
 // Retourbedragen zijn altijd in euro.
 const eur = (v) => (v == null ? '' : `€ ${Number(v).toFixed(2).replace('.', ',')}`);
-const day = (v) => (v ? new Date(v).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const day = (v) => (v ? new Date(v).toLocaleDateString(shopLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const gName = (g) => (merchantHidden() ? null : g.merchant); // winkelier verborgen: "de winkel"
 const mkey = (g) => (g.merchant_id == null ? '0' : String(g.merchant_id));
 const session = {
@@ -258,7 +260,7 @@ function MethodChoice({ g, value, onChange, goContact }) {
 }
 
 // ── Pagina ───────────────────────────────────────────────────────────────────
-export default function ReturnPortal({ api, token, account, root, query, go }) {
+export default function ReturnPortal({ api, token, account, root, query, go, info = null }) {
   const slug = shopSlug();
   const KEY = `nimbi-shop-returns:${slug}`;
   const base = `${API_BASE_URL}/api/store/${encodeURIComponent(slug)}`;
@@ -406,6 +408,7 @@ export default function ReturnPortal({ api, token, account, root, query, go }) {
         <>
           <Err text={err} />
           <LookupForm initial={initial} loggedIn={!!token} onFind={find} busy={busy === 'lookup'} />
+          {returnPolicyLines(info).length > 0 && <p className="shop-return-policy" style={{ marginTop: 20, fontSize: 14, color: SUB, lineHeight: 1.6 }}>{returnPolicyLines(info).join(' ')}</p>}
           <div style={{ marginTop: 28, fontSize: 14, color: SUB, lineHeight: 1.6 }}>
             <b style={{ color: INK }}>{tNL("Zo werkt retourneren")}</b>
             <ol style={{ paddingLeft: 18, margin: '6px 0' }}>

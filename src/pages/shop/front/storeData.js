@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { safeImg } from './themeKit';
+import { tShop } from './shopTexts';
 
 const enc = encodeURIComponent;
 const caches = new WeakMap();
@@ -91,7 +92,8 @@ export function useTopBrands(api, n = 6, enabled = true) {
 /** Hoofdcategorieën van de winkel (Overig en lege overgeslagen). */
 export function useTopCategories(api, n = 6, enabled = true) {
   const [tree] = useLoad(api, enabled ? 'categories' : null, () => api('/categories'));
-  return (Array.isArray(tree) ? tree : []).filter((c) => c?.path && c.name !== 'Overig' && (c.count == null || c.count > 0)).slice(0, n);
+  return (Array.isArray(tree) ? tree : []).filter((c) => c?.path && c.name !== 'Overig' && (c.count == null || c.count > 0)).slice(0, n)
+    .map((c) => ({ ...c, name: tShop(c.name) })); // naam in de taal van de bezoeker (pad blijft de sleutel)
 }
 /** Merkpagina's uit het CMS: merknaam (kleine letters) → pad /merk/<slug>. */
 export function useBrandPages(api, enabled = true) {

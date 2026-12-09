@@ -7,6 +7,7 @@ import React from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
 import { linkHref } from './themeKit';
 import { ProIcon } from './ProIcons';
+import { returnCheckText } from '../levering';
 
 // ── Aankondiging ─────────────────────────────────────────────────────────────
 /**
@@ -131,7 +132,7 @@ export function ProFooter({ f, shop, info, cols, legal, ct, socialCol, root, go,
             {ct.vat && <span>{tNL("Btw")} {ct.vat}</span>}
             {legal.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
             {(f.legal?.extra || []).map((l) => <Link key={l.id || l.label} link={l.link} root={root} go={go}>{l.label}</Link>)}
-            {f.legal?.returns && info?.return_days ? <span>{tNLt`${info.return_days} dagen bedenktijd`}</span> : null}
+            {f.legal?.returns && returnCheckText(info) ? <span>{returnCheckText(info)}</span> : null}
             <button type="button" onClick={() => window.dispatchEvent(new Event('nimbi:cookie-settings'))}>{tNL("Cookie-instellingen")}</button>
             {f.social?.length > 0 && !socialCol && f.social.map((s) => <a key={s.network} href={s.url} target="_blank" rel="noopener noreferrer">{socialLabel[s.network] || s.network}</a>)}
           </div>

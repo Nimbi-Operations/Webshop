@@ -8,7 +8,10 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
+import { shopLocale } from './shopTexts'; // datums in de taal van de bezoeker
 import { SectionList } from './HomeSections';
+import { FollowBrandButton } from '../marketing/ShopMarketing';
+import { shopSlug } from '../checkout/ui';
 import { safeImg, rewriteInternalLinks, splitDuration, shortDuration } from './themeKit';
 
 const INK = 'var(--shop-text, #111)'; const SUB = 'var(--shop-muted, #6b7280)'; const LINE = 'var(--shop-border, #e5e7eb)'; const BG = 'var(--shop-surface, #fafafa)';
@@ -337,14 +340,14 @@ export function PageProducts({ api, pageSlug, title, go, ProductGrid, sortable =
 }
 
 // ── Eén CMS-pagina ───────────────────────────────────────────────────────────
-const dateNL = (v) => { try { return new Date(v).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } };
+const dateNL = (v) => { try { return new Date(v).toLocaleDateString(shopLocale(), { day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } };
 /**
  * /pagina/<slug> (informatiepagina, blog, landingspagina; ook een deal of merkpagina die zo bereikt wordt),
  * /deal/<slug> (kind "deal") en /merk/<slug> (kind "brand"). Tekst (body_html), secties zoals op de homepage en
  * producten met "Meer laden". renderNotFound: wat er bij een onbekende pagina komt (doorverwijzingen in ShopPage).
  * BlogArticle: weergave van een blogartikel (front/BlogViews.jsx; als prop om een kringverwijzing te voorkomen).
  */
-export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, ProductGrid, renderCatalog = null, renderNotFound = null, BlogArticle = null }) {
+export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, ProductGrid, renderCatalog = null, renderNotFound = null, BlogArticle = null, token = null }) {
   const [p, setP] = useState(null);
   const [err, setErr] = useState(null);
   const [reload, setReload] = useState(0);
@@ -396,6 +399,7 @@ export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, Prod
             <div style={{ flex: '1 1 260px', minWidth: 0 }}>
               <h1 style={{ fontSize: 28, margin: 0 }}>{p.title}</h1>
               {p.excerpt && <p style={{ color: SUB, margin: '6px 0 0', fontSize: 16 }}>{p.excerpt}</p>}
+              {p.brand && <FollowBrandButton api={api} slug={shopSlug()} brand={p.brand} token={token} />}
             </div>
           </div>
         </header>
@@ -412,7 +416,7 @@ export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, Prod
       <CmsHtml html={p.body_html} root={root} go={go} style={{ ...text, marginBottom: 20 }} />
       {p.sections?.length > 0 && (
         <div style={{ margin: '8px -16px 0' }}>
-          <SectionList sections={p.sections} api={api} go={go} root={root} wcfg={wcfg} ProductGrid={ProductGrid} renderCatalog={renderCatalog} allowH1={false} />
+          <SectionList sections={p.sections} api={api} go={go} root={root} wcfg={wcfg} ProductGrid={ProductGrid} renderCatalog={renderCatalog} allowH1={false} scope={`cms:${p.slug || p.id || 'pagina'}`} />
         </div>
       )}
       {p.has_products && <PageProducts key={p.slug} api={api} pageSlug={p.slug} title={productsTitle} go={go} ProductGrid={ProductGrid} />}

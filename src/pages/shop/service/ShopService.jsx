@@ -12,6 +12,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { tNL } from '../../../i18n/tNL';
+import { shopLocale } from '../front/shopTexts'; // datums in de taal van de bezoeker
 import { getConsent, onConsentChange } from '../checkout/consent';
 import { usePlusConfig, shopSlug } from '../checkout/ui';
 import { mergeTheme } from '../front/themeKit';
@@ -279,7 +280,7 @@ function Thread({ t, onReply }) {
       <div style={{ fontSize: 12, color: SUB }}>{t.status === 'closed' ? tNL("Afgerond") : t.status === 'waiting' ? tNL("Beantwoord") : tNL("We kijken ernaar")}</div>
       {t.messages.map((m, i) => (
         <div key={i} style={{ borderLeft: `3px solid ${m.author === 'customer' ? LINE : INK}`, padding: '4px 10px', margin: '8px 0' }}>
-          <div style={{ color: SUB, fontSize: 12 }}>{m.author === 'customer' ? tNL("Jij") : (t.shop || tNL("Winkel"))} · {new Date(m.created_at).toLocaleString('nl-NL')}</div>
+          <div style={{ color: SUB, fontSize: 12 }}>{m.author === 'customer' ? tNL("Jij") : (t.shop || tNL("Winkel"))} · {new Date(m.created_at).toLocaleString(shopLocale())}</div>
           <div style={{ whiteSpace: 'pre-line', fontSize: 14 }}>{m.body}</div>
         </div>
       ))}

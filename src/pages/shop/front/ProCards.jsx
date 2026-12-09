@@ -8,6 +8,8 @@ import { tNL } from '../../../i18n/tNL';
 import { MiniRating } from '../ShopWidgets';
 import { ShopLook, cardBadges, cardChips, stockState, stockLabel, secondImage, productImg } from './proKit';
 import { ProIcon } from './ProIcons';
+import { productPath } from '../productPath';
+import { productAlt } from '../legal/a11y';
 
 function ProCard({ p, i, go, onPick, root, money }) {
   const img = productImg(p.image);
@@ -15,13 +17,13 @@ function ProCard({ p, i, go, onPick, root, money }) {
   const badges = cardBadges(p);
   const chips = cardChips(p);
   const st = stockState(p);
-  const to = `/p/${encodeURIComponent(p.ref)}`;
+  const to = productPath(p);
   const sale = !!(p.list_price && Number(p.list_price) > Number(p.price || 0));
   return (
     <a href={`${root}${to}`} className="shop-pro-card" data-pro-card="1"
       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (onPick) onPick(p, i); go(to); }}>
       <div className="shop-pro-card-media">
-        {img && <img className="shop-pro-card-img1" src={img} alt="" loading="lazy" />}
+        {img && <img className="shop-pro-card-img1" src={img} alt={productAlt(p)} loading="lazy" />}
         {img2 && <img className="shop-pro-card-img2" src={img2} alt="" loading="lazy" />}
         {badges.length > 0 && (
           <div className="shop-pro-card-badges">

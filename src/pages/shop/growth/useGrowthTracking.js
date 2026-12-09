@@ -12,6 +12,7 @@
 import { useEffect, useRef } from 'react';
 import { API_BASE_URL } from '../../../config.js';
 import { getConsent } from '../checkout/consent';
+import { refFromPath } from '../productPath';
 
 let VISIT = null;
 function visitId() {
@@ -57,8 +58,8 @@ export default function useGrowthTracking({ slug, path, query, cartCount = 0, to
     if (!started.current) { started.current = true; events.push({ t: 'visit' }); }
     if (path !== lastPath.current) {
       lastPath.current = path;
-      const m = String(path || '').match(/^\/p\/(.+)$/);
-      if (m) { let ref = m[1]; try { ref = decodeURIComponent(ref); } catch { /* laten zoals het is */ } events.push({ t: 'view', ref }); }
+      const ref = refFromPath(path);
+      if (ref) events.push({ t: 'view', ref });
       if (path === '/afrekenen') events.push({ t: 'checkout' });
       const co = query?.get ? query.get('checkout') : null;
       if (path === '/bedankt' && co) events.push({ t: 'order', checkout: co });

@@ -11,6 +11,10 @@ import { safeImg, linkHref, nodeSlug } from './themeKit';
 import { useSourceProducts, sourceLink, useTopBrands, useTopCategories, useBrandPages, brandLink, useAutoImage, useLoad } from './storeData';
 import { ShopLook, spotlightHighlights, stockState, stockLabel, cardBadges, fmtCount, productImg } from './proKit';
 import { ProIcon } from './ProIcons';
+import { productPath } from '../productPath';
+import { withSeasonUsp } from '../levering';
+import { useShopMarketing, InterestChoice } from '../marketing/ShopMarketing';
+import { shopSlug } from '../checkout/ui';
 
 const enc = encodeURIComponent;
 const lastPart = (path) => String(path || '').split('>').map((x) => x.trim()).filter(Boolean).pop() || '';
@@ -29,7 +33,7 @@ function useReducedMotion() {
 
 /** Link naar een product (SPA via go; nieuw tabblad met cmd/ctrl werkt gewoon). */
 function ProductLink({ p, root, go, className, children, label, tabIndex }) {
-  const to = `/p/${enc(p.ref)}`;
+  const to = productPath(p);
   return (
     <a href={`${root}${to}`} className={className} aria-label={label} tabIndex={tabIndex}
       onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); go(to); }}>{children}</a>
@@ -227,7 +231,8 @@ export function Faq({ s, root, go }) {
 
 // ── USP-balk (pro) en donkere nieuwsbrief ────────────────────────────────────
 export function ProUspBar({ s }) {
-  const items = (s.items || []).filter((x) => x?.text).slice(0, 6);
+  const { info } = useContext(ShopLook) || {};
+  const items = withSeasonUsp(s.items, info).filter((x) => x?.text).slice(0, 6);
   if (!items.length) return null;
   return (
     <section aria-label={tNL("Voordelen")} className="shop-pro-usp">
@@ -247,10 +252,11 @@ export function ProUspBar({ s }) {
 export function DarkNewsletter({ api, s, cfg }) {
   const [mail, setMail] = useState(''); const [consent, setConsent] = useState(false); const [msg, setMsg] = useState(null); const [err, setErr] = useState(false);
   const id = useId();
+  const mk = useShopMarketing(api, shopSlug()); const [interests, setInterests] = useState([]); // voorkeuren (alleen als de winkel ze vraagt)
   if (!cfg?.newsletter) return null;
   const submit = async (e) => {
     e.preventDefault(); setMsg(null); setErr(false);
-    try { const d = await api('/newsletter', { method: 'POST', body: { email: mail, consent, source: 'homepage' } }); setMsg(d.message); setMail(''); setConsent(false); }
+    try { const d = await api('/newsletter', { method: 'POST', body: { email: mail, consent, source: 'homepage', ...(interests.length ? { interests } : {}) } }); setMsg(d.message); setMail(''); setConsent(false); }
     catch (x) { setErr(true); setMsg(x.message); }
   };
   return (
@@ -266,6 +272,7 @@ export function DarkNewsletter({ api, s, cfg }) {
             <input id={`${id}-mail`} type="email" required autoComplete="email" value={mail} onChange={(e) => setMail(e.target.value)} placeholder={tNL("Je e-mailadres")} />
             <button type="submit">{tNL("Aanmelden")}</button>
           </div>
+          <InterestChoice cfg={mk} value={interests} onChange={setInterests} />
           <label className="shop-pro-consent"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />{cfg.newsletter.consent_text}</label>
           {msg && <p role={err ? 'alert' : 'status'} style={{ fontSize: 14, margin: '12px 0 0' }}>{msg}</p>}
         </form>

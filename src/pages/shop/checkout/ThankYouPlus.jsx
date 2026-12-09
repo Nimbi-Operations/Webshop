@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
 import { INK, SUB, LINE, btn, ghost, input, eurText, Err } from './ui';
 import { track, consentForCheckout } from './consent';
+import { Purchases } from './ProductTypes'; // downloads en afspraken van deze bestelling
 
 const ss = { get: (k) => { try { return window.sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { window.sessionStorage.setItem(k, v); } catch { /* geen opslag */ } } };
 
@@ -97,6 +98,7 @@ export default function ThankYouPlus({ api, query, onPaid, go, root }) {
       <p>{tNLt`Je bestelnummer is ${s.order_number}. We hebben een bevestiging gestuurd naar ${s.email}.`}</p>
       {s.payment_status === 'invoice' && <p>{tNL("Je betaalt op rekening. De factuur zit bij de bevestiging.")}</p>}
       {query.get('abonnement') && <p>{tNL("Je abonnement loopt. In de mail staat de link om het te beheren.")}</p>}
+      <Purchases api={api} checkoutId={id} go={go} />
       <button type="button" style={ghost} onClick={() => go('/')}>{tNL("Verder winkelen")}</button>
       {!query.get('abonnement') && <PostPurchaseOffer api={api} checkoutId={id} root={root} />}
     </div>

@@ -6,6 +6,8 @@
 // The visitor's choice is stored in localStorage ('nimbi_language'); ShopPage dispatches
 // 'nimbi:language-changed' when it changes.
 
+import { TALEN, intlLocale, normaliseerTaal } from './talen.js';
+
 export const LANGUAGE_STORAGE_KEY = 'nimbi_language';
 // One chunk per language, loaded only when the visitor uses that language.
 const LOADERS = {
@@ -13,16 +15,13 @@ const LOADERS = {
   'es-419': () => import('./phrases/es-419.json'),
   de: () => import('./phrases/de.json'),
   fr: () => import('./phrases/fr.json'),
+  'es-ES': () => import('./phrases/es-ES.json'),
 };
-const ALIAS = { es: 'es-419', 'es-ES': 'es-419' };
+const ALIAS = { es: 'es-ES' };
 const MAPS = {};
 const loading = {};
 
-/** Languages offered in the language picker: code + short label. */
-export const LANGUAGES = [
-  { code: 'nl', label: 'NL' }, { code: 'en', label: 'EN' }, { code: 'es-419', label: 'ES' },
-  { code: 'de', label: 'DE' }, { code: 'fr', label: 'FR' },
-];
+/** Languages offered in the language picker: see SHOP_LANGUAGES in pages/shop/front/shopTexts.js. */
 
 const read = () => {
   try { return window.localStorage.getItem(LANGUAGE_STORAGE_KEY) || 'nl'; } catch { return 'nl'; }
@@ -85,3 +84,9 @@ export function tNLt(strings, ...values) {
 }
 
 export default tNL;
+
+/** Intl locale for dates in the given language (default: the visitor's language); Dutch for unknown languages. */
+export function datumLocale(taal = lang) {
+  const code = normaliseerTaal(taal);
+  return code && TALEN[code] ? intlLocale(code) : 'nl-NL';
+}

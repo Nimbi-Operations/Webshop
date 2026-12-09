@@ -5,6 +5,7 @@
 
 import { createContext } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
+import { shopLocale, tShop } from './shopTexts'; // datums en losse woorden (basiskleur) in de taal van de bezoeker
 
 const euro = (v) => (v == null || v === '' ? '' : `€ ${Number(v).toFixed(2).replace('.', ',')}`);
 export const ShopLook = createContext({ theme: null, info: null, money: euro });
@@ -53,9 +54,11 @@ export function cardChips(p) {
   const out = [];
   const colors = [...new Set((p?.colors || []).filter(Boolean))];
   if (colors.length > 1) out.push({ key: 'colors', label: tNLt`${colors.length} kleuren`, dots: colors.map(colorDot).filter(Boolean).slice(0, 4) });
-  else if (colors.length === 1) out.push({ key: 'colors', label: colors[0], dots: [colorDot(colors[0])].filter(Boolean) });
+  else if (colors.length === 1) out.push({ key: 'colors', label: tShop(colors[0]), dots: [colorDot(colors[0])].filter(Boolean) });
   const sizes = sizeRange(p?.sizes);
-  if (sizes) out.push({ key: 'sizes', label: (p.sizes || []).length > 1 ? tNLt`Maat ${sizes}` : sizes });
+  // "Maat 38–40", maar een telling ("4 maten") zonder "Maat" ervoor: anders stond er "Maat 4 maten" (DE "Größe 4 Größen").
+  const counted = sizes && sizes === tNLt`${new Set((p.sizes || []).map((s) => String(s || '').trim()).filter(Boolean)).size} maten`;
+  if (sizes) out.push({ key: 'sizes', label: (p.sizes || []).length > 1 && !counted ? tNLt`Maat ${sizes}` : sizes });
   return out.slice(0, 2);
 }
 
@@ -133,4 +136,4 @@ export function brandStats(facets, top = 4) {
   return { count, top: [...values].sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)).slice(0, top).map((v) => ({ value: v.value, label: v.label || v.value, count: Number(v.count) || 0 })) };
 }
 /** Getal met punten: 14250 → "14.250". */
-export const fmtCount = (n) => Number(n || 0).toLocaleString('nl-NL');
+export const fmtCount = (n) => Number(n || 0).toLocaleString(shopLocale());

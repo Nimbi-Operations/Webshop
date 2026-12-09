@@ -14,8 +14,14 @@ import SocialLogin from './SocialLogin';
 import DeliveryPicker from './DeliveryPicker';
 import { track, consentForCheckout } from './consent';
 import { LoyaltyCheckout, InviteCodeField, currentInviteCode } from '../omni/OmniStorefront'; // omnichannel
+import CheckoutFields, { fieldValues } from './CheckoutFields';
+import { partDeliveries, returnPolicyLines } from '../levering';
+import { ProIcon } from '../front/ProIcons';
+import { useShopMarketing, WhatsAppOptIn } from '../marketing/ShopMarketing'; // WhatsApp-vinkjes
+import { lastPromotion } from '../growth/promoTracking'; // banner-toerekening
+import { countryName, tShop } from '../front/shopTexts'; // land en winkelteksten in de taal van de bezoeker
+import { ProductConsents } from './ProductTypes'; // toestemmingen bij digitaal en afspraak
 
-const COUNTRY = { NL: 'Nederland', BE: 'België', DE: 'Duitsland', FR: 'Frankrijk', LU: 'Luxemburg', AT: 'Oostenrijk' };
 export const METHOD_NAMES = { ideal: 'iDEAL', creditcard: 'Creditcard', bancontact: 'Bancontact', paypal: 'PayPal', klarna: 'Klarna', in3: 'in3', riverty: 'Riverty', belfius: 'Belfius', kbc: 'KBC/CBC', eps: 'EPS',
   przelewy24: 'Przelewy24', trustly: 'Trustly', twint: 'TWINT', billie: 'Billie', banktransfer: 'Overboeking', paybybank: 'Pay by Bank', satispay: 'Satispay', blik: 'BLIK', mybank: 'MyBank', alma: 'Alma', googlepay: 'Google Pay' };
 const fromBook = (a) => ({ street: a?.street || '', houseNr: a?.houseNr || '', houseNrExt: a?.houseNrExt || '', postcode: a?.postcode || '', city: a?.city || '' });
@@ -35,6 +41,8 @@ function Summary({ q }) {
       {row(tNL("Subtotaal"), eurText(q.subtotal))}
       {q.discount > 0 && row(tNL("Korting"), `-${eurText(q.discount)}`)}
       {(q.parts || []).map((p, i) => <div key={i}>{row(p.shipping_name || tNL("Verzending"), p.shipping > 0 ? eurText(p.shipping) : tNL("Gratis"))}</div>)}
+      {partDeliveries(q.parts).map((d) => <div key={d.key} className="shop-delivery-estimate" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, color: '#166534', margin: '2px 0 6px' }}>
+        <ProIcon name="truck" size={14} />{(q.parts || []).length > 1 && d.name ? `${d.name}: ${d.text}` : d.text}</div>)}
       {row(tNL("Totaal"), eurText(q.total), true)}
       <div style={{ fontSize: 12, color: SUB }}>{tNLt`Inclusief ${eurText(q.vat)} btw`}</div>
       {q.gift_applied > 0 && <>{(q.gift_cards || []).map((g) => <div key={g.last4}>{row(tNLt`Cadeaubon …${g.last4}`, `-${eurText(g.applied)}`)}</div>)}{row(tNL("Nog te betalen"), eurText(q.amount_due), true)}</>}
@@ -54,6 +62,8 @@ function useApplePay(enabled) {
 export default function CheckoutPlus({ api, cart: mainCart, info, token, account, root }) {
   const slug = shopSlug();
   const plus = usePlusConfig(api, slug) || {};
+  const mk = useShopMarketing(api, slug);
+  const [wa, setWa] = useState({ order_updates: false, marketing: false }); // nooit vooraf aangevinkt
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const expressId = /^[0-9a-f-]{36}$/i.test(params.get('express') || '') ? params.get('express') : null;
   const [expressCart, setExpressCart] = useState(null);
@@ -67,13 +77,16 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
   const [billId, setBillId] = useState('');
   const [delivery, setDelivery] = useState({ method: 'ship' });
   const [gift, setGift] = useState({ wrap: false, message: '' });
+  const [extra, setExtra] = useState({}); // eigen velden
   const [method, setMethod] = useState('pay');
+  const [psp, setPsp] = useState(null); // gekozen betaalprovider (null = de standaard van de winkel)
   // ?betaal=googlepay: vanaf de Google Pay-knop op de product- of winkelwagenpagina (ExpressPayButtons).
   const [mollieMethod, setMollieMethod] = useState(() => (params.get('betaal') === 'googlepay' ? 'googlepay' : null));
   const [preview, setPreview] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [biz, setBiz] = useState(null);
+  const [productConsents, setProductConsents] = useState({});
   const [loyalty, setLoyalty] = useState(null); const [invite, setInvite] = useState(currentInviteCode); // omnichannel
   const formRef = useRef(null);
   const began = useRef(false);
@@ -110,6 +123,10 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
   if (expressId && !expressCart) return <div style={{ color: SUB }}>{err || tNL("Laden…")}</div>;
   if (!cart?.quote?.parts?.length) return <div style={{ color: SUB }}>{tNL("Je winkelwagen is leeg.")}</div>;
   const q = (wantPreview && preview) || cart.quote;
+  const providers = info?.payments?.providers || [];
+  const chosen = (psp && providers.some((p) => p.key === psp) ? psp : null) || info?.payments?.default || null;
+  const hasMollie = providers.some((p) => p.key === 'mollie');
+  const onMollie = chosen === 'mollie';
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const book = profile?.addresses || account?.addresses || [];
   const bill = book.find((a) => a.id === billId) || null;
@@ -121,11 +138,15 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
     accept_terms: f.accept, notes: f.notes || null, po_number: f.po || null,
     return_url: `${window.location.origin}${root}/bedankt${expressId ? '?express=1' : ''}`,
     payment_method: method === 'invoice' ? 'invoice' : undefined,
+    payment_provider: method === 'invoice' ? undefined : (chosen || undefined),
     delivery: delivery.method === 'ship' ? undefined : delivery,
     gift: gift.wrap || gift.message.trim() ? { wrap: gift.wrap, message: gift.message.trim() || null } : undefined,
+    checkout_fields: plus.checkout_fields?.length ? fieldValues(plus.checkout_fields, extra, { country: cart.country, giftwrap: gift.wrap }) : undefined,
     consent: consentForCheckout(),
-    mollie_method: method === 'invoice' ? undefined : (mollieMethod || undefined),
+    mollie_method: method === 'invoice' || !onMollie ? undefined : (mollieMethod || undefined),
     loyalty_points: loyalty?.points || undefined, referral_code: invite || undefined,
+    whatsapp: wa.order_updates || wa.marketing ? wa : undefined, promotion: lastPromotion(),
+    product_consents: q?.product_consents?.length ? productConsents : undefined,
     ...extra,
   });
   const submit = async (extra) => api(`/cart/${cart.id}/checkout`, { method: 'POST', token, body: body(extra) });
@@ -151,7 +172,7 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
       catch (x) { session.abort(); setErr(x.message); }
     };
     session.onpaymentauthorized = async (ev) => {
-      try { const d = await submit({ apple_pay_token: ev.payment.token, mollie_method: undefined }); session.completePayment(S.STATUS_SUCCESS); window.location.assign(d.payment_url); }
+      try { const d = await submit({ apple_pay_token: ev.payment.token, mollie_method: undefined, payment_provider: 'mollie' }); session.completePayment(S.STATUS_SUCCESS); window.location.assign(d.payment_url); }
       catch (x) { session.completePayment(S.STATUS_FAILURE); setErr(x.message); }
     };
     session.begin();
@@ -160,7 +181,7 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
   const g2 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 };
   const due = q.amount_due ?? q.total;
   const payLabel = busy ? tNL("Bezig…") : method === 'invoice' ? tNL("Bestellen op rekening") : due > 0
-    ? (mollieMethod ? tNLt`Betalen met ${METHOD_NAMES[mollieMethod] || mollieMethod} · ${eurText(due)}` : tNLt`Betalen ${eurText(due)}`) : tNL("Bestellen met cadeaubon");
+    ? (mollieMethod && onMollie ? tNLt`Betalen met ${METHOD_NAMES[mollieMethod] || mollieMethod} · ${eurText(due)}` : tNLt`Betalen ${eurText(due)}`) : tNL("Bestellen met cadeaubon");
   const canQuick = quick && token && profile?.enabled !== false && profile?.shipping_address;
   const termsBox = info?.terms?.termsUrl && (
     <label style={{ display: 'flex', gap: 8, fontSize: 14, marginBottom: 8 }}><input type="checkbox" checked={f.accept} onChange={set('accept')} required={info.terms.requireAccept !== false} />
@@ -169,11 +190,11 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
   const payButtons = (
     <>
       <button type="submit" style={{ ...btn, width: '100%', marginTop: 12, opacity: busy ? 0.6 : 1 }} disabled={busy || !info?.payments?.available}>{payLabel}</button>
-      {mollieMethod && method !== 'invoice' && <button type="button" style={{ ...linkBtn, fontSize: 13, marginTop: 6 }} onClick={() => setMollieMethod(null)}>{tNL("Andere betaalmethode kiezen")}</button>}
-      {apple && method !== 'invoice' && due > 0 && <button type="button" onClick={applePay} disabled={busy} aria-label={tNL("Betalen met Apple Pay")} lang="nl"
+      {mollieMethod && onMollie && method !== 'invoice' && <button type="button" style={{ ...linkBtn, fontSize: 13, marginTop: 6 }} onClick={() => setMollieMethod(null)}>{tNL("Andere betaalmethode kiezen")}</button>}
+      {apple && hasMollie && method !== 'invoice' && due > 0 && <button type="button" onClick={applePay} disabled={busy} aria-label={tNL("Betalen met Apple Pay")} lang="nl"
         style={{ WebkitAppearance: '-apple-pay-button', ApplePayButtonType: 'buy', ApplePayButtonStyle: 'black', display: 'block', width: '100%', height: 44, marginTop: 10, border: 0, cursor: 'pointer', background: '#000', color: '#fff' }} />}
-      {plus.express?.google_pay && method !== 'invoice' && due > 0 && !info?.payments?.test && (
-        <button type="button" style={{ ...ghost, width: '100%', marginTop: 10, fontWeight: 600 }} disabled={busy} onClick={(e) => pay(e, { mollie_method: 'googlepay' })}>{tNL("Betalen met Google Pay")}</button>
+      {plus.express?.google_pay && hasMollie && method !== 'invoice' && due > 0 && !info?.payments?.test && (
+        <button type="button" style={{ ...ghost, width: '100%', marginTop: 10, fontWeight: 600 }} disabled={busy} onClick={(e) => pay(e, { mollie_method: 'googlepay', payment_provider: 'mollie' })}>{tNL("Betalen met Google Pay")}</button>
       )}
     </>
   );
@@ -187,10 +208,11 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
           <div style={{ border: `1px solid ${LINE}`, padding: 14, fontSize: 14, lineHeight: 1.6 }}>
             <div><b>{tNL("Bezorgen op")}</b>: {[s.firstName, s.lastName].filter(Boolean).join(' ')}, {[s.street, s.houseNr, s.houseNrExt].filter(Boolean).join(' ')}, {s.postcode} {s.city}</div>
             <div><b>{tNL("E-mail")}</b>: {f.email}</div>
-            {mollieMethod && <div><b>{tNL("Betalen met")}</b>: {METHOD_NAMES[mollieMethod] || mollieMethod} <span style={{ color: SUB }}>{tNL("zoals de vorige keer")}</span></div>}
+            {mollieMethod && onMollie && <div><b>{tNL("Betalen met")}</b>: {METHOD_NAMES[mollieMethod] || mollieMethod} <span style={{ color: SUB }}>{tNL("zoals de vorige keer")}</span></div>}
+            {!onMollie && chosen && providers.length > 1 && <div><b>{tNL("Betalen via")}</b>: {providers.find((p) => p.key === chosen)?.name}</div>}
             <button type="button" style={{ ...linkBtn, marginTop: 8 }} onClick={() => setQuick(false)}>{tNL("Gegevens of bezorging wijzigen")}</button>
           </div>
-          <div style={{ marginTop: 14 }}>{termsBox}</div>
+          <div style={{ marginTop: 14 }}><ProductConsents q={q} value={productConsents} onChange={setProductConsents} />{termsBox}</div>
         </div>
         <div><Summary q={q} /><Err text={err} />{payButtons}</div>
       </form>
@@ -220,7 +242,7 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
         <Field name={tNL("Bedrijf, optioneel")}><input style={input} value={f.company} onChange={set('company')} autoComplete="organization" /></Field>
         {biz?.status === 'approved' && <Field name={tNL("Inkoopordernummer of referentie")}><input style={input} value={f.po} onChange={set('po')} maxLength={40} /></Field>}
         <AddressFields api={api} lookup={!!plus.address_lookup} country={cart.country} value={addr} onChange={setAddr} />
-        <div style={{ fontSize: 14, color: SUB, marginBottom: 12 }}>{tNL("Land")}: {COUNTRY[cart.country] || cart.country}</div>
+        <div style={{ fontSize: 14, color: SUB, marginBottom: 12 }}>{tNL("Land")}: {countryName(cart.country)}</div>
         {book.length > 1 && (
           <Field name={tNL("Factuuradres")}>
             <select style={input} value={billId} onChange={(e) => setBillId(e.target.value)}>
@@ -229,7 +251,7 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
             </select>
           </Field>
         )}
-        <Field name={tNL("Telefoon voor de bezorger, optioneel")}><input style={input} value={f.phone} onChange={set('phone')} autoComplete="tel" /></Field>
+        <Field name={wa.order_updates || wa.marketing ? tNL("Mobiel nummer voor WhatsApp en de bezorger") : tNL("Telefoon voor de bezorger, optioneel")}><input style={input} type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" required={wa.order_updates || wa.marketing} /></Field>
         <DeliveryPicker api={api} token={token} cartId={cart.id} cartKey={cart.item_count} address={{ country: cart.country, postcode: addr.postcode, houseNr: addr.houseNr }} value={delivery} onChange={setDelivery} />
         {(plus.gift?.wrap || plus.gift?.message) && (
           <fieldset style={{ border: `1px solid ${LINE}`, padding: '10px 12px', margin: '0 0 12px' }}>
@@ -240,10 +262,13 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
               <textarea style={{ ...input, minHeight: 64 }} maxLength={plus.gift.message_max} value={gift.message} onChange={(e) => setGift({ ...gift, message: e.target.value })} /></Field>}
           </fieldset>
         )}
+        <CheckoutFields defs={plus.checkout_fields} values={extra} onChange={setExtra} country={cart.country} giftwrap={gift.wrap} />
         {invite != null && <InviteCodeField value={invite} onChange={setInvite} />}
         <Field name={tNL("Opmerking, optioneel")}><input style={input} value={f.notes} onChange={set('notes')} maxLength={500} /></Field>
+        <ProductConsents q={q} value={productConsents} onChange={setProductConsents} />
         {termsBox}
         <label style={{ display: 'flex', gap: 8, fontSize: 14 }}><input type="checkbox" checked={f.marketing} onChange={set('marketing')} />{tNL("Stuur mij aanbiedingen per mail")}</label>
+        <WhatsAppOptIn cfg={mk} value={wa} onChange={setWa} />
       </div>
       <div>
         <Summary q={q} />
@@ -255,11 +280,22 @@ export default function CheckoutPlus({ api, cart: mainCart, info, token, account
             <label style={{ display: 'flex', gap: 8, fontSize: 14 }}><input type="radio" name="method" checked={method === 'invoice'} onChange={() => setMethod('invoice')} />{tNLt`Op rekening, binnen ${biz.payment_terms_days} dagen`}</label>
           </fieldset>
         )}
+        {providers.length > 1 && method !== 'invoice' && due > 0 && (
+          <fieldset style={{ border: `1px solid ${LINE}`, padding: 12, marginTop: 12 }}>
+            <legend style={{ fontSize: 13, fontWeight: 600 }}>{tNL("Betalen via")}</legend>
+            {providers.map((p) => (
+              <label key={p.key} style={{ display: 'flex', gap: 8, fontSize: 14, marginBottom: 6 }}>
+                <input type="radio" name="psp" checked={chosen === p.key} onChange={() => setPsp(p.key)} />{p.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         {info?.payments?.test && <div style={{ fontSize: 13, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: 10, marginTop: 12 }}>{tNL("Deze winkel staat in de testmodus: er wordt niets afgeschreven.")}</div>}
         {!info?.payments?.available && <Err text={tNL("Afrekenen is nog niet mogelijk in deze winkel.")} />}
         <Err text={err} />
         {payButtons}
-        {info?.terms?.returnsText && <p style={{ fontSize: 13, color: SUB, whiteSpace: 'pre-line' }}>{info.terms.returnsText}</p>}
+        {info?.terms?.returnsText && <p style={{ fontSize: 13, color: SUB, whiteSpace: 'pre-line' }}>{tShop(info.terms.returnsText)}</p>}
+        {returnPolicyLines(info, cart.country).length > 0 && <p className="shop-return-policy" style={{ fontSize: 13, color: SUB }}>{returnPolicyLines(info, cart.country).join(' ')}</p>}
       </div>
     </form>
   );

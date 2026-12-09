@@ -90,11 +90,13 @@ through the API's font proxy (`/api/fonts`).
 | --- | --- |
 | `/` | homepage (sections from the theme) or catalogue with search and filters |
 | `/producten`, `/categorie/<path>`, `/c/<collection>` | product lists |
-| `/p/<ref>` | product page |
+| `/p/<name>--<ref>` | product page (the name is descriptive; `/p/<ref>` works too) |
 | `/pagina/<slug>`, `/blog`, `/merk/<slug>`, `/deal/<slug>`, `/deals` | CMS pages, brand pages and deals |
 | `/winkelwagen`, `/afrekenen`, `/bedankt` | cart, checkout, thank-you page |
 | `/account`, `/wachtwoord`, `/bestelling`, `/retourneren` | customer account, password reset, order lookup, returns |
 | `/verlanglijst`, `/vergelijken`, `/snel-bestellen`, `/abonnementen`, `/contact`, `/berichten` | wishlist, compare, quick order, subscriptions, customer service |
+| `/merken`, `/foto`, `/voorkeuren` | brands A-Z, search by photo, mail and notification preferences |
+| `/herroepen`, `/melden`, `/sortering`, `/toegankelijkheid` | withdrawal button, report illegal content, how results are ranked, accessibility statement |
 
 Paths are Dutch because the links in e-mails and in the shop settings use them.
 
@@ -169,7 +171,10 @@ visitor's IP in `X-Forwarded-For`.
 ## Translations
 
 The UI source language is Dutch. `src/i18n/phrases/<language>.json` maps each Dutch text to its translation
-(English, Spanish, German, French); a missing translation shows the Dutch text. The visitor picks the language
+(English, German, French, Spanish for Spain `es-ES` and Latin American Spanish `es-419`); a missing translation
+shows the Dutch text. `src/i18n/errors/<language>.json` translates the API's Dutch error messages, and
+`src/i18n/talen.js` lists the languages with their date and number formats. A `?lang=` parameter in a link
+(`nl`, `en`, `de`, `fr`, `es`, `es-419`) selects the language as well. The visitor picks the language
 in the shop header; it is stored in `localStorage` (`nimbi_language`). Product texts come in the chosen language
 when the shop has translated them.
 
@@ -180,6 +185,8 @@ Code comments are in Dutch as well.
 The app sets no cookies. It stores the cart id, the customer token and preferences in `localStorage` and
 `sessionStorage`. Analytics and marketing pixels that a shop configures load only after the visitor consents
 in the cookie banner.
+Push notifications (stock and price alerts, shipping updates) start only after the visitor turns them on;
+the service worker `public/shop-push-sw.js` shows them and caches nothing.
 
 ## Licence
 

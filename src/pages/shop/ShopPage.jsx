@@ -13,20 +13,26 @@
 
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { API_BASE_URL, SHOP_SLUG, BASE_PATH } from '../../config.js';
-import { tNL, tNLt, LANGUAGES } from '../../i18n/tNL';
+import { tNL, tNLt } from '../../i18n/tNL';
+import { translateError, laadFoutmeldingen } from '../../i18n/translateError';
 import { appConfirm } from '../../components/ui/appDialog';
 import useGrowthTracking from './growth/useGrowthTracking';
 import { WidgetRows, ProductExtras, Reviews, Questions, FreeShippingBar, ShopRating, RecentPurchases, NewsletterPopup, Assistant, WishlistShare,
   SharedWishlist, MerchantReviewForm, MerchantScore, Badges, MiniRating, useWidgetConfig, setEventsUrl, getSid, widgetFor, productHref } from './ShopWidgets';
+import { productPath, refFromPath } from './productPath';
 import { merchantHidden, setMerchantHidden, withMerchantPrivacy } from './merchantVisibility';
 // Afrekenen en conversie: cookiebanner/pixels, afrekenen, bedankpagina, productpagina-extra's, account-extra's.
 import ConsentBanner from './checkout/ConsentBanner';
 import CheckoutPlus from './checkout/CheckoutPlus';
 import ThankYouPlus from './checkout/ThankYouPlus';
 import { CodeLogin, AddressBook } from './checkout/AccountPlus';
+import { ProductTypeBox, productTypeLine, productTypeMissing, Purchases, AppointmentPage } from './checkout/ProductTypes'; // digitaal, afspraak, virtueel passen
 import { BuyNowButton, QuickCheckoutButton, ExpressPayButtons } from './checkout/ExpressButtons';
 import SocialLogin, { LinkedLogins } from './checkout/SocialLogin';
-import { useProductExtras, ProductVideo, SizeChart, Personalisation, personalisationState, PreorderNotice, swatchColor } from './checkout/ProductPlus';
+import { PasskeyLogin, PasskeyList } from './agents/Passkeys'; // passkeys voor klantaccounts (per winkel aan/uit)
+import useWebMcp from './agents/webmcp'; // WebMCP-tools voor AI-browsers (per winkel aan/uit)
+import { PushSettings } from './shopPush';
+import { useProductExtras, ProductVideo, VideoThumb, videoMode, SizeChart, Personalisation, personalisationState, PreorderNotice, swatchColor } from './checkout/ProductPlus';
 import { usePlusConfig, shopSlug, shopRoot, setShopSlug, LineProps } from './checkout/ui';
 import { track as trackShop } from './checkout/consent';
 import { useShopTheme, ThemeStyle, AnnouncementBar, ShopHeader, ShopFooter, PasswordPage, PreviewBanner, useShopHead, useMenuItems, categoryFromSlug } from './front/ShopChrome';
@@ -35,21 +41,31 @@ import { CmsPageView, DealsOverview, CmsBlocks, CmsAnnouncement, BrandTeaser } f
 import { BlogIndex, BlogArticle } from './front/BlogViews'; // blog: kaarten op /blog, artikelpagina
 import { StoreIcons } from './front/StoreChrome'; // kop in warenhuisstijl (layout.header = store)
 import { InviteBanner, StoreAvailability, LoyaltyAccount } from './omni/OmniStorefront'; // omnichannel
-import { shopHeaders, categorySlug, nodeSlug, PRODUCT_MEDIA, PRODUCT_IMG, productThumb } from './front/themeKit';
+import { shopHeaders, nodeSlug, PRODUCT_MEDIA, PRODUCT_IMG, productThumb } from './front/themeKit';
+import { SHOP_LANGUAGES, shopDict, translateTheme, translateTree, setShopTexts, tShop, shopLocale, countryName } from './front/shopTexts'; // winkelteksten in de taal van de bezoeker
 // Stijl High-end (layout 'pro'/'hero'): kaarten, productpagina, categoriekop, knoppen in de kop.
 import { ShopLook, cardChips } from './front/proKit';
 import { colorwaysOf, initialColorway, variantsFor, imagesFor, switchColorway, shownVariant } from './front/colorways'; // kleurvarianten
 import { ColorwayChoice } from './front/ColorwayChoice';
+import UgcGallery from './front/UgcGallery'; // klantfoto's en social (shoppable galerij)
 import { ProProductGrid } from './front/ProCards';
-import { ProProductView } from './front/ProProduct';
+import { ProProductView, shownAttributes, attrLabel, attrValue } from './front/ProProduct';
 import { CategoryHero, SortPills } from './front/CategoryHero';
 import { ProHeaderIcons } from './front/ProChrome';
 import { ProIcon } from './front/ProIcons';
+import { partDeliveries, returnCheckText, seasonAnnouncement } from './levering';
 // Service, markten en A/B-testen: contact/berichten, markt (submap, valuta, ?mk=), testvarianten.
 import { useShopService, applyAb, ContactPage, MessagesPage, OrderQuestion, ProductQuestionLink, SERVICE_PATHS } from './service/ShopService';
 import { marketRoot, withMarket } from './service/marketState';
 import ReturnPortal from './returns/ReturnPortal';
+import { useShopMarketing, GiftProgress, FollowBrandButton, MailPreferences } from './marketing/ShopMarketing'; // webshop-marketing
+import { initPromoTracking } from './growth/promoTracking'; // banner-meting
+import { SizeAdviceNote, BracketingHint, MySizes } from './sizing/SizeAdvice'; // maatadvies en retourpreventie
 import { useShopDonkerActief, zetShopDonker, SHOP_DONKER_CSS } from './front/shopDonker'; // donkere modus (knop in de footer)
+import { LEGAL_PATHS, MAIN_ID, LegalRoutes, legalFooterLinks, SkipLink, ReportLink, RankingNote } from './legal/LegalPages'; // herroepen, melden, sortering, toegankelijkheid
+import { A11Y_CSS, productAlt } from './legal/a11y';
+import { useCatalogus, BrandIndex, BrandSalePage, SellPage, KeuzehulpResultBar } from './front/CatalogusViews'; // merken A-Z, sale per merk, verkopen, keuzehulp
+import { catalogFromQuery, keuzehulpOrder } from './front/catalogusKit';
 
 // Kleuren uit de huisstijl van de winkel (CSS-variabelen, front/themeKit.js); de waarde na de komma is de standaard.
 const INK = 'var(--shop-text, #111)'; const SUB = 'var(--shop-muted, #6b7280)'; const LINE = 'var(--shop-border, #e5e7eb)'; const BG = 'var(--shop-surface, #fafafa)';
@@ -63,10 +79,9 @@ const eurReal = (v) => (v == null ? '' : `€ ${Number(v).toFixed(2).replace('.'
 const eur = (v) => {
   if (v == null) return '';
   if (CUR.code === 'EUR') return eurReal(v);
-  try { return `≈ ${new Intl.NumberFormat('nl-NL', { style: 'currency', currency: CUR.code }).format(Number(v) * CUR.rate)}`; } catch { return eurReal(v); }
+  try { return `≈ ${new Intl.NumberFormat(shopLocale(), { style: 'currency', currency: CUR.code }).format(Number(v) * CUR.rate)}`; } catch { return eurReal(v); }
 };
 const EU = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'];
-const COUNTRY = { NL: 'Nederland', BE: 'België', DE: 'Duitsland', FR: 'Frankrijk', LU: 'Luxemburg', AT: 'Oostenrijk', DK: 'Denemarken', ES: 'Spanje', IT: 'Italië', IE: 'Ierland', PT: 'Portugal', SE: 'Zweden', FI: 'Finland', PL: 'Polen', CZ: 'Tsjechië' };
 const store = { get: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { if (v == null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, v); } catch { /* geen opslag */ } } };
 const textOnly = (html) => String(html || '').replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
 
@@ -81,8 +96,9 @@ function useApi(slug) {
     const res = await fetch(`${base}${withMarket(withLang, method)}`, { method, headers: { ...shopHeaders(slug), ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
     if (raw && res.ok) return res.blob();
     const j = await res.json().catch(() => ({}));
-    if (!res.ok || j.ok === false) { const e = new Error(j.message || tNL("Er ging iets mis.")); e.field = j.field; e.status = res.status; e.code = j.code; throw e; }
-    return j.data;
+    if (!res.ok || j.ok === false) { const e = new Error(translateError(j.message) || tNL("Er ging iets mis.")); e.field = j.field; e.status = res.status; e.code = j.code; e.redirect = j.redirect; throw e; }
+    // Meldingen van de server ("Bedankt voor je review.") in de taal van de bezoeker.
+    return j.data && typeof j.data === 'object' && typeof j.data.message === 'string' ? { ...j.data, message: translateError(j.data.message) } : j.data;
   }, [base, lang, slug]);
 }
 
@@ -118,8 +134,8 @@ function ProductGrid({ items, go, onPick = null }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'var(--shop-grid, repeat(auto-fill, minmax(170px, 1fr)))', gap: 18 }}>
       {items.map((p, i) => (
-        <a key={p.ref} href={productHref(p.ref)} onClick={(e) => { e.preventDefault(); if (onPick) onPick(p, i); go(`/p/${encodeURIComponent(p.ref)}`); }} style={{ color: INK, textDecoration: 'none' }}>
-          <div style={PRODUCT_MEDIA}>{p.image && <img src={p.image} alt="" loading="lazy" style={PRODUCT_IMG} />}</div>
+        <a key={p.ref} href={productHref(p)} onClick={(e) => { e.preventDefault(); if (onPick) onPick(p, i); go(productPath(p)); }} style={{ color: INK, textDecoration: 'none' }}>
+          <div style={PRODUCT_MEDIA}>{p.image && <img src={p.image} alt={productAlt(p)} loading="lazy" style={PRODUCT_IMG} />}</div>
           <Badges items={p.badges} />
           <div style={{ fontSize: 12, color: SUB, marginTop: 8, textTransform: 'uppercase', letterSpacing: 0.4 }}>{p.brand}</div>
           <div style={{ fontSize: 14, margin: '2px 0 4px', lineHeight: 1.3 }}>{p.title}</div>
@@ -259,6 +275,21 @@ function findCategory(tree, path) {
   return want ? walk(tree, []) : null;
 }
 
+// Titel zoals "Heren horloges" / "Meisjes jurken": de doelgroep erbij als die in het pad zit. De doelgroep herkennen aan
+// de Nederlandse naam (name_nl, als de boom vertaald is). In een andere taal de vertaalde hele titel uit de woordenlijst
+// van de winkel, anders alleen de categorienaam (het kruimelpad toont de doelgroep al).
+function categoryTitle(trail) {
+  const node = trail[trail.length - 1];
+  const nl = (n) => n?.name_nl || n?.name;
+  const aud = ['Dames', 'Heren', 'Kinderen'].includes(nl(trail[0])) ? trail[0] : null;
+  const who = aud && nl(aud) === 'Kinderen' && ['Meisjes', 'Jongens'].includes(nl(trail[1])) ? trail[1] : aud;
+  if (!who || who === node) return node.name;
+  const nlTitle = `${nl(who)} ${nl(node)}`;
+  if (!node.name_nl) return nlTitle;
+  const t = tShop(nlTitle);
+  return t !== nlTitle ? t : node.name;
+}
+
 // Categorieën zijn navigatie, geen filter: kruimelpad, titel en de subcategorieën als knoppen (zoals een modewinkel).
 function CategoryNav({ tree, path, go, showTitle, showTrail = true }) {
   const trail = findCategory(tree, path);
@@ -268,9 +299,6 @@ function CategoryNav({ tree, path, go, showTitle, showTrail = true }) {
   const href = (n) => `categorie/${nodeSlug(n)}`;
   const open = (e, n) => { e.preventDefault(); go(`/categorie/${nodeSlug(n)}`); };
   const crumb = { color: SUB, textDecoration: 'none' };
-  // Titel zoals "Heren horloges" / "Meisjes jurken": de doelgroep erbij als die in het pad zit.
-  const aud = trail && ['Dames', 'Heren', 'Kinderen'].includes(trail[0].name) ? trail[0].name : null;
-  const who = aud === 'Kinderen' && ['Meisjes', 'Jongens'].includes(trail[1]?.name) ? trail[1].name : aud;
   if (!node && !kids.length) return null;
   return (
     <div style={{ marginBottom: 18 }}>
@@ -285,7 +313,7 @@ function CategoryNav({ tree, path, go, showTitle, showTrail = true }) {
           ))}
         </nav>
       )}
-      {node && showTitle && <h1 style={{ fontSize: 26, margin: '0 0 12px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: 0.5 }}>{who && who !== node.name ? `${who} ${node.name}` : node.name}</h1>}
+      {node && showTitle && <h1 style={{ fontSize: 26, margin: '0 0 12px', textAlign: 'center', textTransform: 'uppercase', letterSpacing: 0.5 }}>{categoryTitle(trail)}</h1>}
       {kids.length > 0 && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: node ? 'center' : 'flex-start' }} aria-label={tNL("Categorieën")}>
           {kids.map((k) => (
@@ -308,25 +336,27 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
   const [attrs, setAttrs] = useState([]);
   const [cols, setCols] = useState([]);
   const [col, setCol] = useState(null);
-  const fromQuery = () => ({ ...emptySel, brand: query.get('merk') ? [query.get('merk')] : [], category: query.get('categorie') ? [query.get('categorie')] : [] });
+  const fromQuery = () => ({ ...emptySel, ...catalogFromQuery(query).sel }); // ?merk=A|B&maat=&kleur= (keuzehulp, catalogusKit)
   const [search, setSearch] = useState(query.get('q') || '');
   const [sel, setSel] = useState(fromQuery);
-  const [f, setF] = useState({ sort: query.get('sort') || '', attr: '', min: '', max: '', sale: query.get('sale') === '1' }); // ?sale=1 en ?sort= uit links (Sale-menu, Shop alles)
+  const [f, setF] = useState({ sort: query.get('sort') || '', attr: '', min: '', max: '', ...catalogFromQuery(query).extra, sale: query.get('sale') === '1' }); // ?sale=1 en ?sort= uit links (Sale-menu, Shop alles)
   const [res, setRes] = useState(null);
   const [items, setItems] = useState([]);
   const [offset, setOffset] = useState(0);
   const [err, setErr] = useState(null);
   const [fallback, setFallback] = useState([]);
   const [showFilters, setShowFilters] = useState(() => { try { return window.matchMedia('(min-width: 800px)').matches; } catch { return true; } });
+  // Slim zoeken: filters die de winkel uit de zoekterm haalde; weghalen = zoeken zoals getypt.
+  const [understand, setUnderstand] = useState(true);
   useEffect(() => {
     api('/attributes').then(setAttrs).catch(() => {});
     if (!collection) { api('/collections').then(setCols).catch(() => {}); api('/bundles').then(setBundles).catch(() => {}); }
   }, [api, collection]);
-  useEffect(() => { setSearch(query.get('q') || ''); setSel(fromQuery()); setOffset(0); if (query.get('sale') || query.get('sort')) setF((x) => ({ ...x, sale: query.get('sale') === '1', sort: query.get('sort') || x.sort })); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSearch(query.get('q') || ''); setSel(fromQuery()); setOffset(0); setUnderstand(true); if (query.get('sale') || query.get('sort') || query.get('keuzehulp')) setF((x) => ({ ...x, ...(query.get('keuzehulp') ? catalogFromQuery(query).extra : {}), sale: query.get('sale') === '1', sort: query.get('sort') || x.sort })); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const [ak, av] = f.attr ? f.attr.split('=') : [];
     const qs = new URLSearchParams({ limit: '24', offset: String(offset), facets: 'true', ...(f.sort ? { sort: f.sort } : {}), ...(search ? { search } : {}),
-      ...(ak ? { attr_key: ak, attr_value: av } : {}), ...(f.min ? { min_price: f.min } : {}), ...(f.max ? { max_price: f.max } : {}), ...(f.sale ? { sale: 'true' } : {}) });
+      ...(ak ? { attr_key: ak, attr_value: av } : {}), ...(f.min ? { min_price: f.min } : {}), ...(f.max ? { max_price: f.max } : {}), ...(f.sale ? { sale: 'true' } : {}), ...(understand ? {} : { understand: 'false' }) });
     for (const [k, p] of Object.entries(FACET_PARAM)) if (sel[k].length) qs.set(p, sel[k].join('|'));
     const url = collection ? `/collections/${encodeURIComponent(collection)}?${new URLSearchParams({ limit: '24', offset: String(offset), ...(f.sort ? { sort: f.sort } : {}) })}` : `/products?${qs}`;
     setErr(null);
@@ -335,7 +365,7 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
       setCol(d.collection || null); setRes(d); setItems((x) => (offset ? [...x, ...d.products] : d.products));
       setLastQuery(search || null);
     }).catch((e) => setErr(e.message));
-  }, [api, f, sel, search, offset, collection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, f, sel, search, offset, collection, understand]); // eslint-disable-line react-hooks/exhaustive-deps
   // Niets gevonden: laat in elk geval de populairste producten zien.
   useEffect(() => {
     if (!collection && search && res && res.total === 0 && !res.redirect) api('/products?limit=8').then((d) => setFallback(d.products || [])).catch(() => setFallback([]));
@@ -347,7 +377,7 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
   const sel2 = { ...input, width: 'auto', minWidth: 150, padding: '8px 10px', fontSize: 14 };
   const facets = res?.facets || [];
   // De categorie staat in het kruimelpad, niet als filterknop.
-  const chips = [...Object.entries(sel).filter(([k]) => k !== 'category' || !tree).flatMap(([k, vals]) => vals.map((v) => ({ k, v, label: k === 'category' ? lastPart(v) : v }))),
+  const chips = [...Object.entries(sel).filter(([k]) => k !== 'category' || !tree).flatMap(([k, vals]) => vals.map((v) => ({ k, v, label: k === 'category' ? tShop(lastPart(v)) : v }))),
     ...(f.min || f.max ? [{ k: 'price', label: `€ ${f.min || '0'} – ${f.max || '…'}` }] : []), ...(f.sale ? [{ k: 'sale', label: tNL("Sale") }] : [])];
   const onPick = (p, i) => { if (search) track([{ type: 'click', ref: p.ref, query: search, position: offset + i + 1 }]); };
   const total = res?.total || 0;
@@ -360,15 +390,13 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
   if (hero) {
     const trail = tree && oneCat ? findCategory(tree, oneCat) : null;
     const node = trail ? trail[trail.length - 1] : null;
-    const aud = trail && ['Dames', 'Heren', 'Kinderen'].includes(trail[0].name) ? trail[0].name : null;
-    const who = aud === 'Kinderen' && ['Meisjes', 'Jongens'].includes(trail[1]?.name) ? trail[1].name : aud;
     const crumbs = [{ label: tNL("Home"), to: '/' }, { label: tNL("Alle producten"), to: '/producten' },
       ...(trail || []).map((n) => ({ label: n.name, to: `/categorie/${nodeSlug(n)}` }))];
-    const title = node ? (who && who !== node.name ? `${who} ${node.name}` : node.name) : (oneBrand || (f.sale ? tNL("Sale") : tNL("Alle producten")));
+    const title = node ? categoryTitle(trail) : (oneBrand || (f.sale ? tNL("Sale") : tNL("Alle producten")));
     const eyebrow = trail && trail.length > 1 ? trail[trail.length - 2].name : (oneBrand ? tNL("Merk") : tNL("Collectie"));
     const uspSec = (look.theme?.home?.sections || []).find((x) => x?.type === 'usp_bar' && x.enabled !== false);
     const usps = (uspSec?.settings?.items || []).map((x) => x?.text).filter(Boolean).slice(0, 4);
-    if (!usps.length) { if (look.info?.return_days) usps.push(tNLt`${look.info.return_days} dagen bedenktijd`); usps.push(tNL("Veilig betalen")); }
+    if (!usps.length) { if (returnCheckText(look.info)) usps.push(returnCheckText(look.info)); usps.push(tNL("Veilig betalen")); }
     heroEl = <CategoryHero crumbs={crumbs} eyebrow={eyebrow} title={title} total={res ? total : null} facets={facets} usps={usps} resultsId="shop-results" root={root} go={go}
       onBrand={(b) => toggle('brand', b)} />;
   }
@@ -417,6 +445,13 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
       {!collection && !search && sel.category.length === 1 && chips.length === (tree ? 0 : 1) && offset === 0 && <WidgetRows key={sel.category[0]} api={api} page="category" category={sel.category[0]} go={go} />}
       {search && res?.corrected_query && <p style={{ fontSize: 15 }}>{tNLt`Geen resultaten voor "${search}". We tonen resultaten voor "${res.corrected_query}".`}</p>}
       {search && !res?.corrected_query && res && <h1 style={{ fontSize: 20, margin: '0 0 12px' }}>{tNLt`${total} resultaten voor "${search}"`}</h1>}
+      {search && res?.understood?.filters?.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '-4px 0 12px', fontSize: 14 }}>
+          <span style={{ color: SUB }}>{tNL("Gefilterd op")}:</span>
+          {res.understood.filters.map((x) => <span key={`${x.key}-${x.value}`} style={{ border: `1px solid ${LINE}`, borderRadius: 999, padding: '3px 10px' }}>{understoodLabel(x)}</span>)}
+          <button type="button" style={{ background: 'none', border: 0, textDecoration: 'underline', cursor: 'pointer', fontSize: 14, color: INK }} onClick={() => { setUnderstand(false); setOffset(0); }}>{tNL("Zoek zonder deze filters")}</button>
+        </div>
+      )}
       <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         {!collection && facets.some((fc) => fc.key !== 'category') && (
           <aside style={{ flex: '1 1 220px', maxWidth: showFilters ? 280 : 'none', minWidth: 200 }} aria-label={tNL("Filters")}>
@@ -447,6 +482,7 @@ function Catalog({ api, go, query, collection = null, addLines = null, embedded 
               <option value="">{tNL("Aanbevolen")}</option><option value="popular">{tNL("Populair")}</option><option value="newest">{tNL("Nieuwste")}</option>
               <option value="price_asc">{tNL("Prijs laag-hoog")}</option><option value="price_desc">{tNL("Prijs hoog-laag")}</option><option value="title">{tNL("Naam")}</option>
             </select>}
+            <RankingNote go={go} root={root} />
           </div>
           {res && total === 0 && (
             <div style={{ padding: '24px 0' }}>
@@ -477,6 +513,79 @@ function useNarrow(query = '(max-width: 800px)') {
   return narrow;
 }
 
+// Slim zoeken: labels voor de filters die de winkel uit de zoekterm haalde.
+const understoodLabel = (x) => (x.key === 'max_price' ? `${tNL("tot")} ${eur(x.value)}` : x.key === 'min_price' ? `${tNL("vanaf")} ${eur(x.value)}`
+  : x.key === 'color' ? colorLabel(String(x.value).charAt(0).toUpperCase() + String(x.value).slice(1)) : x.value);
+
+// Zoeken met een foto (alleen als de winkel het aanzet): de foto gaat alleen naar de zoekfunctie en wordt niet
+// bewaard. De uitkomst blijft in deze tab (sessionStorage), zodat terug van een product weer de resultaten toont.
+const PHOTO_KEY = 'nimbi-shop-photo';
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const PHOTO_MAX = 5 * 1024 * 1024;
+function usePhotoSearch(api) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { let live = true; api('/search/ai').then((d) => { if (live) setOn(!!d?.photo_search); }).catch(() => {}); return () => { live = false; }; }, [api]);
+  return on;
+}
+async function sendPhoto(file) {
+  const slug = shopSlug();
+  const qs = new URLSearchParams({ sid: getSid() || '', limit: '48' });
+  const lang = shopLang();
+  if (lang !== 'nl') qs.set('lang', lang);
+  const res = await fetch(`${API_BASE_URL}/api/store/${encodeURIComponent(slug)}/search/photo?${qs}`, { method: 'POST', headers: { ...shopHeaders(slug), 'Content-Type': file.type }, body: file });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.ok === false) throw new Error(translateError(j.message) || tNL("Zoeken met je foto lukte niet. Probeer het opnieuw."));
+  return j.data;
+}
+function PhotoButton({ go }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const ref = React.useRef(null);
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErr(null);
+    if (!PHOTO_TYPES.includes(file.type)) { setErr(tNL("Gebruik een foto in jpg, png of webp.")); return; }
+    if (file.size > PHOTO_MAX) { setErr(tNL("De foto is te groot: maximaal 5 MB.")); return; }
+    setBusy(true);
+    try {
+      const d = await sendPhoto(file);
+      try { window.sessionStorage.setItem(PHOTO_KEY, JSON.stringify({ query: d.query, products: d.products, total: d.total })); } catch { /* geen opslag */ }
+      go('/foto');
+    } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <input ref={ref} type="file" accept={PHOTO_TYPES.join(',')} onChange={pick} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
+      <button type="button" onClick={() => ref.current?.click()} disabled={busy} aria-label={tNL("Zoeken met een foto")} title={tNL("Zoeken met een foto")}
+        style={{ background: 'none', border: 0, padding: '0 8px', cursor: busy ? 'wait' : 'pointer', color: SUB, display: 'inline-flex', alignItems: 'center' }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+        </svg>
+      </button>
+      {(busy || err) && (
+        <span role={err ? 'alert' : 'status'} style={{ position: 'absolute', top: '100%', right: 0, zIndex: 11, background: '#fff', border: `1px solid ${LINE}`, padding: '6px 10px', fontSize: 13, width: 240, color: err ? '#991b1b' : INK }}>
+          {err || tNL("Je foto wordt bekeken…")}
+          {!err && <span style={{ display: 'block', color: SUB, marginTop: 2 }}>{tNL("We bewaren je foto niet.")}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+function PhotoResults({ go }) {
+  const [d] = useState(() => { try { return JSON.parse(window.sessionStorage.getItem(PHOTO_KEY) || 'null'); } catch { return null; } });
+  if (!d) return <p style={{ fontSize: 15 }}>{tNL("Kies een foto met de cameraknop in het zoekveld.")}</p>;
+  return (
+    <div>
+      <h1 style={{ fontSize: 20, margin: '0 0 6px' }}>{tNL("Producten die op je foto lijken")}</h1>
+      {d.query && <p style={{ fontSize: 14, color: SUB, margin: '0 0 6px' }}>{tNL("We zagen")}: <button type="button" style={{ background: 'none', border: 0, padding: 0, textDecoration: 'underline', cursor: 'pointer', fontSize: 14, color: INK }} onClick={() => go(`/?q=${encodeURIComponent(d.query)}`)}>{d.query}</button></p>}
+      <p style={{ fontSize: 13, color: SUB, margin: '0 0 16px' }}>{tNL("Je foto is alleen gebruikt om te zoeken en is niet bewaard.")}</p>
+      {d.products?.length ? <ProductGrid items={d.products} go={go} /> : <p style={{ fontSize: 15 }}>{tNL("Niets gevonden dat op je foto lijkt. Probeer een andere foto of zoek met woorden.")}</p>}
+    </div>
+  );
+}
+
 function SearchBox({ api, go, pro = false }) {
   const [q, setQ] = useState('');
   const [s, setS] = useState(null);
@@ -486,6 +595,7 @@ function SearchBox({ api, go, pro = false }) {
     const t = setTimeout(() => api(`/suggest?q=${encodeURIComponent(q)}`).then(setS).catch(() => {}), 200);
     return () => clearTimeout(t);
   }, [api, q]);
+  const photoOn = usePhotoSearch(api);
   const pick = (to) => { setS(null); setQ(''); go(to); };
   const item = { display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 0, padding: '8px 12px', cursor: 'pointer', fontSize: 14, color: INK };
   const n = s ? (s.queries?.length || 0) + s.products.length + s.brands.length + s.categories.length : 0;
@@ -493,6 +603,7 @@ function SearchBox({ api, go, pro = false }) {
     <form role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) pick(`/?q=${encodeURIComponent(q.trim())}`); }} style={{ flex: '1 1 220px', position: 'relative' }}>
       {pro && <ProIcon name="search" size={18} style={{ color: SUB, flex: '0 0 auto' }} />}
       <input style={pro ? undefined : { ...input, padding: '8px 12px' }} type="search" placeholder={pro && !narrow ? tNL("Zoek op product, merk of categorie") : tNL("Zoek een product of merk")} value={q} onChange={(e) => setQ(e.target.value)} aria-autocomplete="list" aria-label={tNL("Zoeken")} />
+      {photoOn && <PhotoButton go={go} />}
       {pro && <button type="submit" className="shop-pro-search-btn">{tNL("Zoeken")}</button>}
       {s && n > 0 && (
         <div role="listbox" style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${LINE}`, zIndex: 10, boxShadow: '0 8px 24px rgba(0,0,0,.08)' }}>
@@ -500,7 +611,7 @@ function SearchBox({ api, go, pro = false }) {
           {(s.queries || []).map((x) => <button key={`q${x}`} type="button" style={item} onClick={() => pick(`/?q=${encodeURIComponent(x)}`)}><ProIcon name="search" size={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />{x}</button>)}
           {s.brands.map((b) => <button key={`b${b}`} type="button" style={item} onClick={() => pick(`/?merk=${encodeURIComponent(b)}`)}>{tNL("Merk")}: <b>{b}</b></button>)}
           {s.categories.map((c) => <button key={`c${c}`} type="button" style={item} onClick={() => pick(`/?categorie=${encodeURIComponent(c)}`)}>{tNL("Categorie")}: <b>{catLabels(s.categories).get(c)}</b></button>)}
-          {s.products.map((p) => <button key={p.ref} type="button" style={{ ...item, display: 'flex', gap: 10, alignItems: 'center' }} onClick={() => { track([{ type: 'click', ref: p.ref, query: q }]); pick(`/p/${encodeURIComponent(p.ref)}`); }}>
+          {s.products.map((p) => <button key={p.ref} type="button" style={{ ...item, display: 'flex', gap: 10, alignItems: 'center' }} onClick={() => { track([{ type: 'click', ref: p.ref, query: q }]); pick(productPath(p)); }}>
             {p.image && <img src={p.image} alt="" style={productThumb({ width: 32, height: 40, padding: 1 })} />}<span style={{ flex: 1 }}>{p.title}</span><span>{eur(p.price)}</span></button>)}
           {s.total > s.products.length && <button type="button" style={{ ...item, fontWeight: 700 }} onClick={() => pick(`/?q=${encodeURIComponent(q.trim())}`)}>{tNLt`Alle ${s.total} resultaten`}</button>}
         </div>
@@ -511,17 +622,32 @@ function SearchBox({ api, go, pro = false }) {
 
 // ── Product ──────────────────────────────────────────────────────────────────
 /**
- * Oude productlink (bijv. één kleur die nu bij een model hoort): de API geeft het product onder zijn nieuwe ref.
- * Dan de adresbalk op de nieuwe ref zetten zonder extra stap in de geschiedenis (terug blijft werken).
+ * Oude productlink (bijv. één kleur die nu bij een model hoort, of een adres zonder of met een oude naam):
+ * de API geeft het product onder zijn huidige ref en naam. Dan de adresbalk op /p/<naam>--<ref> zetten
+ * zonder extra stap in de geschiedenis (terug blijft werken).
  */
-export function keepRefInUrl(asked, actual) {
-  if (!actual || actual === asked) return;
+export function keepRefInUrl(asked, actual, slug = '') {
+  if (!actual) return;
   try {
     const path = window.location.pathname;
     if (!/\/p\/[^/]+\/?$/.test(path)) return;
-    const next = path.replace(/\/p\/[^/]+(\/?)$/, `/p/${encodeURIComponent(actual)}$1`);
+    const next = path.replace(/\/p\/[^/]+(\/?)$/, `${productPath({ ref: actual, slug })}$1`);
+    if (next === path) return;
     window.history.replaceState(window.history.state, '', `${next}${window.location.search}${window.location.hash}`);
   } catch { /* geen geschiedenis (test, oude browser): link werkt toch */ }
+}
+
+/**
+ * Product dat te lang uitverkocht is (de API geeft 410 met redirect): naar zijn categorie (of de startpagina), zonder
+ * de oude productlink in de geschiedenis (terug gaat dan niet steeds weer naar de doorverwijzing).
+ */
+export function leaveGoneProduct(root, to) {
+  const target = `${root}${String(to || '/').startsWith('/') ? to : '/'}`;
+  try {
+    window.history.replaceState(null, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.scrollTo(0, 0);
+  } catch { window.location.replace(target); }
 }
 
 export function Product({ api, refId, addToCart, go, token, wish, compare, wcfg, root = '' }) {
@@ -536,8 +662,11 @@ export function Product({ api, refId, addToCart, go, token, wish, compare, wcfg,
   const extras = useProductExtras(api, refId);
   const plus = usePlusConfig(api, shopSlug()) || {};
   const [pers, setPers] = useState({}); const [missing, setMissing] = useState([]);
+  const [pt, setPt] = useState({ kind: null, service: null }); // digitaal of afspraak (checkout/ProductTypes.jsx)
   const look = useContext(ShopLook);
-  useEffect(() => { setP(null); setPers({}); setMissing([]); api(`/products/${encodeURIComponent(refId)}`).then((d) => { setP(d); setCw(initialColorway(d)); setImg(0); keepRefInUrl(refId, d.ref); track([{ type: 'view', ref: d.ref }]); trackShop('view_item', { items: [{ ref: d.ref, title: d.title, brand: d.brand, price: d.variants[0]?.price, quantity: 1 }] }); const v = d.variants.filter((x) => x.in_stock); if (v.length === 1) setVariant(v[0]); }).catch((e) => setErr(e.message)); }, [api, refId]);
+  const [showVideo, setShowVideo] = useState(false); // video in de galerij, pas na een klik
+  useEffect(() => { setShowVideo(false); }, [refId]);
+  useEffect(() => { setP(null); setPers({}); setMissing([]); api(`/products/${encodeURIComponent(refId)}`).then((d) => { setP(d); setCw(initialColorway(d)); setImg(0); keepRefInUrl(refId, d.ref, d.slug); track([{ type: 'view', ref: d.ref }]); trackShop('view_item', { items: [{ ref: d.ref, title: d.title, brand: d.brand, price: d.variants[0]?.price, quantity: 1 }] }); const v = d.variants.filter((x) => x.in_stock); if (v.length === 1) setVariant(v[0]); }).catch((e) => { if (e.code === 'gone' && e.redirect) leaveGoneProduct(root, e.redirect); else setErr(e.message); }); }, [api, refId, root]);
   if (err && !p) return <Err text={err} />;
   if (!p) return <div style={{ color: SUB }}>{tNL("Laden…")}</div>;
   const preorder = extras?.preorder || null;
@@ -547,38 +676,44 @@ export function Product({ api, refId, addToCart, go, token, wish, compare, wcfg,
   const gallery = imagesFor(p, cw);
   const base = shownVariant(p, cw);
   const pickColorway = (key) => { setCw(key); setImg(0); setVariant(switchColorway(p, key, variant, { preorder: !!preorder })); setErr(null); };
-  const lineFor = () => { const props = personalisationState(extras?.personalisation, pers).properties; return { ref: p.ref, sku_ref: variant.sku_ref, quantity: qty, ...(props ? { properties: props } : {}) }; };
+  const lineFor = () => { const props = personalisationState(extras?.personalisation, pers).properties; return { ref: p.ref, sku_ref: variant.sku_ref, quantity: qty, ...(props ? { properties: props } : {}), ...productTypeLine(pt) }; };
   const ready = () => {
     if (!variant) { setErr(tNL("Kies eerst een maat.")); return false; }
     const st = personalisationState(extras?.personalisation, pers);
     setMissing(st.missing);
     if (st.missing.length) { setErr(tNL("Vul de verplichte personalisatie in.")); return false; }
+    const ptMissing = productTypeMissing(pt);
+    if (ptMissing) { setErr(ptMissing); return false; }
     setErr(null); return true;
   };
   const add = async () => {
     if (!ready()) return;
     try { await addToCart(lineFor()); track([{ type: 'cart', ref: p.ref, query: lastQuery(), widget: widgetFor(p.ref) || undefined }]); trackShop('add_to_cart', { items: [{ ref: p.ref, title: p.title, brand: p.brand, price: variant.price, quantity: qty, variant: variant.size || undefined }] }); setMsg(tNL("In je winkelwagen gelegd.")); } catch (e) { setErr(e.message); }
   };
+  const hasVideo = !!videoMode(extras?.video);
   // Stijl High-end: zelfde gegevens en functies, andere opmaak (front/ProProduct.jsx).
   if (look.theme?.layout?.product_page === 'pro') {
     return <ProProductView p={p} img={img} setImg={setImg} variant={variant} setVariant={setVariant} qty={qty} setQty={setQty} msg={msg} err={err} setErr={setErr}
       ins={ins} setIns={setIns} extras={extras} plus={plus} pers={pers} setPers={setPers} missing={missing} preorder={preorder} add={add} ready={ready} lineFor={lineFor}
       api={api} go={go} token={token} wish={wish} compare={compare} wcfg={wcfg} root={root} eur={eur} swatchOf={swatchOf} textOnly={textOnly} Err={Err}
-      colorways={colorways} colorway={cw} pickColorway={pickColorway} images={gallery} sizeVariants={sizeVariants} baseVariant={base} />;
+      colorways={colorways} colorway={cw} pickColorway={pickColorway} images={gallery} sizeVariants={sizeVariants} baseVariant={base}
+      typeBox={<ProductTypeBox api={api} refId={p.ref} value={pt} onChange={setPt} />} />;
   }
   return (
     <>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 32 }}>
       <div>
-        <div style={{ aspectRatio: '3 / 4', background: '#f3f4f6' }}>{gallery[img] && <img src={gallery[img]} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />}</div>
-        {gallery.length > 1 && <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>{gallery.slice(0, 8).map((u, i) => (
-          <button key={u} type="button" onClick={() => setImg(i)} style={{ padding: 0, border: `2px solid ${i === img ? INK : 'transparent'}`, background: 'none', cursor: 'pointer' }}><img src={u} alt="" style={productThumb({ width: 56, height: 72 })} /></button>))}</div>}
-        <ProductVideo video={extras?.video} />
+        {showVideo && hasVideo ? <ProductVideo video={extras.video} start style={{ marginTop: 0 }} />
+          : <div style={{ aspectRatio: '3 / 4', background: '#fff' }}>{gallery[img] && <img src={gallery[img]} alt={p.image_alt?.[gallery[img]] || productAlt(p, colorways.find((c) => c.key === cw)?.label || null)} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />}</div>}
+        {(gallery.length > 1 || hasVideo) && <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>{gallery.slice(0, 8).map((u, i) => (
+          <button key={u} type="button" onClick={() => { setShowVideo(false); setImg(i); }} aria-label={tNLt`Foto ${i + 1} van ${Math.min(gallery.length, 8)}`} aria-pressed={i === img && !showVideo} style={{ padding: 0, border: `2px solid ${i === img && !showVideo ? INK : 'transparent'}`, background: 'none', cursor: 'pointer' }}><img src={u} alt="" style={productThumb({ width: 56, height: 72 })} /></button>))}
+          {hasVideo && <VideoThumb video={extras.video} active={showVideo} onClick={() => setShowVideo(true)} size={24} style={{ width: 60, height: 76, padding: 0, border: `2px solid ${showVideo ? INK : 'transparent'}` }} />}</div>}
       </div>
       <div>
         <div style={{ fontSize: 13, color: SUB, textTransform: 'uppercase', letterSpacing: 0.4 }}>{p.brand}</div>
         <h1 style={{ fontSize: 24, margin: '4px 0 10px' }}>{p.title}</h1>
         {p.brand && <BrandTeaser api={api} brand={p.brand} root={root} go={go} />}
+        {p.brand && <FollowBrandButton api={api} slug={shopSlug()} brand={p.brand} token={token} />}
         <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>{eur(variant?.price ?? base?.price)}{(variant?.list_price ?? 0) > (variant?.price ?? 0) && <s style={{ color: SUB, fontWeight: 400, marginLeft: 8, fontSize: 16 }}>{eur(variant.list_price)}</s>}</div>
         <ProductExtras api={api} refId={p.ref} variant={variant} product={p} go={go} onData={setIns} />
         <ColorwayChoice colorways={colorways} value={cw} onPick={pickColorway} dotOf={(c) => swatchColor(c, plus.swatches, swatchOf)} labelStyle={label} />
@@ -591,11 +726,14 @@ export function Product({ api, refId, addToCart, go, token, wish, compare, wcfg,
               {[v.size, colorways.length ? null : v.color].filter(Boolean).join(' · ') || tNL("Standaard")}</button>
           ); })}
         </div>
+        <SizeAdviceNote api={api} product={p} sizes={sizeVariants.map((v) => v.size).filter(Boolean)} token={token} selected={variant?.size || null} hideGuest={!!ins?.fit} go={go}
+          onPick={(size) => { const v = sizeVariants.find((x) => x.size === size && (x.in_stock || !!preorder)); if (v) { setVariant(v); setErr(null); } }} />
         <PreorderNotice preorder={preorder} variant={variant} />
         <StoreAvailability api={api} refId={p.ref} variant={variant} />
         <Personalisation fields={extras?.personalisation} values={pers} onChange={setPers} missing={missing} />
+        <ProductTypeBox api={api} refId={p.ref} value={pt} onChange={setPt} />
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-          <select style={{ ...input, width: 80 }} value={qty} onChange={(e) => setQty(Number(e.target.value))}>{Array.from({ length: Math.max(1, Math.min(10, variant && !variant.in_stock && preorder ? 10 : variant?.stock ?? 10)) }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
+          <select style={{ ...input, width: 80 }} value={qty} onChange={(e) => setQty(Number(e.target.value))} aria-label={tNL("Aantal")}>{Array.from({ length: Math.max(1, Math.min(10, variant && !variant.in_stock && preorder ? 10 : variant?.stock ?? 10)) }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
           <button type="button" style={btn} onClick={add}>{tNL("In winkelwagen")}</button>
           {plus.express?.buy_now && <BuyNowButton api={api} go={go} line={lineFor} validate={ready} onError={setErr} />}
           {wish && <button type="button" aria-pressed={wish.refs.includes(p.ref)} aria-label={tNL("Op verlanglijst")} style={{ ...ghost, fontSize: 18, padding: '7px 12px' }} onClick={() => wish.toggle(p.ref)}>{wish.refs.includes(p.ref) ? '♥' : '♡'}</button>}
@@ -609,10 +747,12 @@ export function Product({ api, refId, addToCart, go, token, wish, compare, wcfg,
         {p.merchant && !merchantHidden() && <div style={{ fontSize: 14, color: SUB, marginBottom: 12 }}>{tNL("Verkocht en verzonden door")} <b style={{ color: INK }}>{p.merchant.name}</b>{wcfg?.reviews?.merchant_reviews !== false && <MerchantScore api={api} slug={p.merchant.slug} />}{p.merchant.shipping_days ? ` · ${p.merchant.shipping_days}` : ''}</div>}
         {p.description && <div style={{ fontSize: 15, lineHeight: 1.6, whiteSpace: 'pre-line', borderTop: `1px solid ${LINE}`, paddingTop: 16 }}>{textOnly(p.description)}</div>}
         <CmsBlocks api={api} placement="product_info" brand={p.brand || null} category={p.category || null} root={root} go={go} style={{ marginTop: 16 }} />
-        {p.attributes && Object.keys(p.attributes).length > 0 && <dl style={{ fontSize: 14, marginTop: 16, display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px' }}>{Object.entries(p.attributes).slice(0, 20).map(([k, v]) => <React.Fragment key={k}><dt style={{ color: SUB }}>{k}</dt><dd style={{ margin: 0 }}>{String(v)}</dd></React.Fragment>)}</dl>}
+        {shownAttributes(p.attributes).length > 0 && <dl style={{ fontSize: 14, marginTop: 16, display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px' }}>{shownAttributes(p.attributes).slice(0, 20).map(([k, v]) => <React.Fragment key={k}><dt style={{ color: SUB }}>{attrLabel(k)}</dt><dd style={{ margin: 0 }}>{attrValue(v)}</dd></React.Fragment>)}</dl>}
+        <ReportLink go={go} root={root} refId={p.ref} style={{ marginTop: 16 }} />
       </div>
     </div>
     <Reviews api={api} refId={p.ref} token={token} cfg={wcfg} summary={ins?.review_summary || null} />
+    {wcfg?.ugc?.enabled && wcfg?.ugc?.product?.enabled !== false && <UgcGallery api={api} go={go} root={root} placement="product" refId={p.ref} />}
     {wcfg?.reviews?.questions !== false && <Questions api={api} refId={p.ref} />}
     <WidgetRows api={api} page="product" refId={p.ref} go={go} token={token} />
     </>
@@ -629,6 +769,8 @@ function Summary({ q }) {
       {q.discount > 0 && row(tNL("Korting"), `-${eur(q.discount)}`)}
       {merchantHidden() ? (() => { const s = q.parts.reduce((t, p) => t + Number(p.shipping || 0), 0); return row(tNL("Verzending"), s > 0 ? eur(s) : tNL("Gratis")); })()
         : q.parts.map((p, i) => <div key={i}>{row(`${tNL("Verzending")}${q.parts.length > 1 && p.merchant ? ` ${p.merchant.name}` : ''}`, p.shipping > 0 ? eur(p.shipping) : tNL("Gratis"))}</div>)}
+      {partDeliveries(q.parts).map((d) => <div key={d.key} className="shop-delivery-estimate" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, color: '#166534', margin: '2px 0 6px' }}>
+        <ProIcon name="truck" size={14} />{q.parts.length > 1 && d.name && !merchantHidden() ? `${d.name}: ${d.text}` : d.text}</div>)}
       {row(tNL("Totaal"), eurReal(q.total), true)}
       <div style={{ fontSize: 12, color: SUB }}>{tNLt`Inclusief ${eur(q.vat)} btw`}</div>
       {q.gift_applied > 0 && <>{(q.gift_cards || []).map((g) => <div key={g.last4}>{row(tNLt`Cadeaubon …${g.last4}`, `-${eur(g.applied)}`)}</div>)}{row(tNL("Nog te betalen"), eur(q.amount_due), true)}</>}
@@ -651,11 +793,12 @@ function GiftInput({ update, cart, setErr }) {
 
 function Cart({ cart, update, go, countries, api, token, account, wcfg }) {
   const plusCfg = usePlusConfig(api, shopSlug()) || {};
+  const mk = useShopMarketing(api, shopSlug()); // cadeau bij besteding (marketing/ShopMarketing.jsx)
   const [code, setCode] = useState('');
   const [err, setErr] = useState(null);
   if (!cart) return <div style={{ color: SUB }}>{tNL("Je winkelwagen is leeg.")}</div>;
-  const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ...l, merchant: p.merchant })));
-  const setLines = (fn) => update({ lines: fn(lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}) }))) }).catch((e) => setErr(e.message));
+  const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ...l, merchant: p.merchant }))).filter((l) => !l.free_gift); // het cadeau staat in GiftProgress
+  const setLines = (fn) => update({ lines: fn(lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}), ...(l.service ? { service: l.service } : {}) }))) }).catch((e) => setErr(e.message));
   if (!lines.length) return <div><p style={{ color: SUB }}>{tNL("Je winkelwagen is leeg.")}</p><button type="button" style={ghost} onClick={() => go('/')}>{tNL("Verder winkelen")}</button></div>;
   return (
     <>
@@ -663,6 +806,8 @@ function Cart({ cart, update, go, countries, api, token, account, wcfg }) {
       <div>
         <h1 style={{ fontSize: 22, marginTop: 0 }}>{tNL("Winkelwagen")}</h1>
         {wcfg?.free_shipping_bar?.enabled !== false && <FreeShippingBar api={api} cart={cart} />}
+        <GiftProgress gift={cart.gift} cfg={mk} onDecline={(id) => update({ decline_gift: id }).catch((e) => setErr(e.message))} onRestore={(id) => update({ restore_gift: id }).catch((e) => setErr(e.message))} />
+        <BracketingHint api={api} lines={lines} token={token} onKeepOnly={(ref, color, size) => setLines((ls) => ls.filter((_, j) => !(lines[j].ref === ref && String(lines[j].color || '').toLowerCase() === String(color || '').toLowerCase() && lines[j].size && lines[j].size !== size)))} />
         {cart.unavailable?.length > 0 && <Err text={tNL("Een of meer artikelen zijn niet meer leverbaar en zijn weggehaald.")} />}
         {lines.map((l, i) => (
           <div key={`${l.sku_ref}-${i}`} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${LINE}` }}>
@@ -692,7 +837,7 @@ function Cart({ cart, update, go, countries, api, token, account, wcfg }) {
       </div>
       <div>
         <Field name={tNL("Bezorgen in")}>
-          <select style={input} value={cart.country} onChange={(e) => update({ country: e.target.value }).catch((x) => setErr(x.message))}>{countries.map((c) => <option key={c} value={c}>{COUNTRY[c] || c}</option>)}</select>
+          <select style={input} value={cart.country} onChange={(e) => update({ country: e.target.value }).catch((x) => setErr(x.message))}>{countries.map((c) => <option key={c} value={c}>{countryName(c)}</option>)}</select>
         </Field>
         {cart.quote.undeliverable?.length > 0 && <Err text={tNL("Naar dit land kan niet alles in je winkelwagen bezorgd worden.")} />}
         <Summary q={cart.quote} />
@@ -720,12 +865,15 @@ function OrderActions({ o, actions }) {
   const canCancel = o.status !== 'canceled' && o.shipments.every((s) => s.status === 'new');
   // Retourneren gaat via het retourportaal: ingelogd opent het meteen, anders met het bestelnummer al ingevuld.
   const toReturns = () => { const to = `/retourneren?order=${encodeURIComponent(o.number)}`; if (go) go(to); else window.location.assign(`${root}${to}`); };
+  // Herroepknop (art. 11a): altijd zichtbaar bij een bestelling die niet geannuleerd is; de termijn controleert /herroepen.
+  const toWithdraw = () => { const to = `/herroepen?order=${encodeURIComponent(o.number)}`; if (go) go(to); else window.location.assign(`${root}${to}`); };
   const cancel = async () => { if (!(await appConfirm(tNL("Weet je zeker dat je deze bestelling wilt annuleren?"), { danger: true, confirmLabel: tNL("Bestelling annuleren"), cancelLabel: tNL("Terug") }))) return; setErr(null); try { const d = await post('/orders/cancel', {}); setMsg(d.message); } catch (x) { setErr(x.message); } };
   const again = async () => { setErr(null); try { const c = await post('/orders/reorder', {}); store.set(cartKey, c.id); window.location.assign(`${root}/winkelwagen`); } catch (x) { setErr(x.message); } };
   return (
     <div style={{ marginTop: 14 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {o.status !== 'canceled' && <button type="button" style={ghost} onClick={toReturns}>{tNL("Retour aanvragen")}</button>}
+        {o.status !== 'canceled' && <button type="button" style={ghost} onClick={toWithdraw}>{tNL("Overeenkomst herroepen")}</button>}
         {canCancel && <button type="button" style={ghost} onClick={cancel}>{tNL("Annuleren")}</button>}
         <button type="button" style={ghost} onClick={again}>{tNL("Opnieuw bestellen")}</button>
         {creds?.email && <button type="button" style={ghost} onClick={() => setMode(mode === 'complaint' ? null : 'complaint')}>{tNL("Klacht melden")}</button>}
@@ -743,7 +891,7 @@ function ComplaintBox({ o, api, creds }) {
   const [f, setF] = useState({ subject: '', message: '', merchant_order: '' }); const [files, setFiles] = useState([]); const [msg, setMsg] = useState(null); const [err, setErr] = useState(null);
   const upload = async (e) => {
     const file = e.target.files?.[0]; if (!file) return; setErr(null);
-    try { const r = await fetch(`${API_BASE_URL}/api/store/${encodeURIComponent(shopSlug())}/complaints/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file }); const j = await r.json(); if (!r.ok) throw new Error(j.message); setFiles([...files, j.data]); }
+    try { const r = await fetch(`${API_BASE_URL}/api/store/${encodeURIComponent(shopSlug())}/complaints/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file }); const j = await r.json(); if (!r.ok) throw new Error(translateError(j.message) || tNL("Uploaden mislukt.")); setFiles([...files, j.data]); }
     catch (x) { setErr(x.message); } finally { e.target.value = ''; }
   };
   const send = async () => { setErr(null); try { const d = await api('/complaints', { method: 'POST', body: { ...creds, ...f, attachments: files } }); setMsg(d.message); } catch (x) { setErr(x.message); } };
@@ -783,7 +931,7 @@ function OrderView({ o, onInvoice, actions }) {
   return (
     <div style={{ marginTop: 16 }}>
       <h2 style={{ fontSize: 18 }}>{tNLt`Bestelling ${o.number}`}</h2>
-      <div style={{ fontSize: 14, color: SUB }}>{new Date(o.placed_at).toLocaleDateString('nl-NL')} · {eur(o.total)}</div>
+      <div style={{ fontSize: 14, color: SUB }}>{new Date(o.placed_at).toLocaleDateString(shopLocale())} · {eur(o.total)}</div>
       {o.items.map((i, k) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '6px 0', borderBottom: `1px solid ${LINE}` }}><span>{i.title} × {i.quantity}</span><span>{eur(i.total)}</span></div>)}
       {o.shipments.map((s) => (
         <div key={s.number} style={{ fontSize: 14, marginTop: 10 }}>
@@ -849,14 +997,22 @@ function Account({ api, token, setToken, root, cartKey, cart, addLines, go }) {
       {orders.length === 0 && <p style={{ color: SUB }}>{tNL("Nog geen bestellingen.")}</p>}
       {orders.map((o) => (
         <div key={o.number} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: `1px solid ${LINE}`, fontSize: 14 }}>
-          <span>{o.number} · {new Date(o.placed_at).toLocaleDateString('nl-NL')}</span><span>{eur(o.total)}</span>
-          <button type="button" style={ghost} onClick={async () => setOpen(await api(`/account/orders/${o.number}`, { token }))}>{tNL("Bekijken")}</button>
+          <span>{o.number} · {new Date(o.placed_at).toLocaleDateString(shopLocale())}</span><span>{eur(o.total)}</span>
+          <span style={{ display: 'flex', gap: 8 }}>
+            {o.status !== 'canceled' && <button type="button" style={ghost} onClick={() => go(`/retourneren?order=${encodeURIComponent(o.number)}`)}>{tNL("Retourneren")}</button>}
+            <button type="button" style={ghost} onClick={async () => setOpen(await api(`/account/orders/${o.number}`, { token }))}>{tNL("Bekijken")}</button>
+          </span>
         </div>
       ))}
       {open && <OrderView o={open} actions={{ api, token, cartKey, root, go, creds: { order_number: open.number, email: me.email } }} />}
+      <Purchases api={api} token={token} go={go} />
       <AddressBook api={api} token={token} lookup={!!plusCfg.address_lookup} />
+      <MySizes api={api} token={token} />
       <LinkedLogins api={api} token={token} setToken={setToken} />
+      <PasskeyList api={api} token={token} />
+      <PushSettings api={api} token={token} />
       <LoyaltyAccount api={api} token={token} />
+      <div style={{ marginTop: 24 }}><h2 style={{ fontSize: 18 }}>{tNL("Mailvoorkeuren")}</h2><MailPreferences api={api} token={token} title={false} /></div>
       <BusinessBox api={api} token={token} />
       <OrderLists api={api} token={token} cart={cart} addLines={addLines} go={go} />
     </div>
@@ -865,6 +1021,7 @@ function Account({ api, token, setToken, root, cartKey, cart, addLines, go }) {
     <div style={{ maxWidth: 420 }}>
       <h1 style={{ fontSize: 22, marginTop: 0 }}>{mode === 'register' ? tNL("Account aanmaken") : mode === 'reset' ? tNL("Wachtwoord vergeten") : tNL("Inloggen")}</h1>
       {mode === 'code' ? <CodeLogin api={api} setToken={setToken} onCancel={() => setMode('login')} /> : <>
+      {mode === 'login' && <PasskeyLogin api={api} setToken={setToken} />}
       <SocialLogin api={api} token={token} setToken={setToken} mode={mode} />
       <form onSubmit={submit}>
         {mode === 'register' && <><Field name={tNL("Voornaam")}><input style={input} value={f.first_name} onChange={set('first_name')} /></Field><Field name={tNL("Achternaam")}><input style={input} value={f.last_name} onChange={set('last_name')} /></Field></>}
@@ -958,7 +1115,12 @@ function QuickOrder({ api, addLines, go }) {
 
 // ── Pagina ───────────────────────────────────────────────────────────────────
 // ── Zakelijk, offertes, abonnementen ─────────────────────────────────────────
-const everyText = (count, unit) => `${tNL("elke")} ${Number(count) > 1 ? `${count} ` : ''}${unit === 'week' ? (Number(count) > 1 ? tNL("weken") : tNL("week")) : (Number(count) > 1 ? tNL("maanden") : tNL("maand"))}`;
+// Hele zinnen, zodat elke taal haar eigen woordvolgorde houdt ("alle 2 Wochen", "cada 2 semanas").
+const everyText = (count, unit) => {
+  const n = Number(count) || 1;
+  if (unit === 'week') return n > 1 ? tNLt`elke ${n} weken` : tNL("elke week");
+  return n > 1 ? tNLt`elke ${n} maanden` : tNL("elke maand");
+};
 function BusinessBox({ api, token }) {
   const [b, setB] = useState(null);
   const [f, setF] = useState({ company_name: '', vat_number: '', kvk: '' });
@@ -1095,7 +1257,7 @@ function ManageSubscription({ api, query }) {
     <div style={{ maxWidth: 520 }}>
       <h1 style={{ fontSize: 22, marginTop: 0 }}>{s.title}</h1>
       <p style={{ fontSize: 15 }}>{SUBSTATUS[s.status]} · {everyText(s.interval_count, s.interval_unit)}</p>
-      {s.status === 'active' && s.next_date && <p style={{ fontSize: 14, color: SUB }}>{tNLt`Volgende levering: ${new Date(`${s.next_date}T00:00:00Z`).toLocaleDateString('nl-NL', { timeZone: 'UTC' })}`}</p>}
+      {s.status === 'active' && s.next_date && <p style={{ fontSize: 14, color: SUB }}>{tNLt`Volgende levering: ${new Date(`${s.next_date}T00:00:00Z`).toLocaleDateString(shopLocale(), { timeZone: 'UTC' })}`}</p>}
       <Err text={err} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {s.status === 'active' && <button type="button" style={ghost} onClick={() => act('pause')}>{tNL("Pauzeren")}</button>}
@@ -1111,38 +1273,212 @@ function useCompare(slug) {
   const key = `nimbi-shop-compare:${slug}`;
   const [refs, setRefs] = useState(() => { try { return JSON.parse(store.get(key) || '[]'); } catch { return []; } });
   const toggle = (ref) => setRefs((cur) => { const next = cur.includes(ref) ? cur.filter((x) => x !== ref) : [...cur, ref].slice(-4); store.set(key, JSON.stringify(next)); return next; });
-  return { refs, toggle };
+  const clear = () => { store.set(key, null); setRefs([]); };
+  return { refs, toggle, clear };
 }
-function Compare({ api, compare, go }) {
-  const [items, setItems] = useState(null);
-  useEffect(() => { Promise.all(compare.refs.map((r) => api(`/products/${encodeURIComponent(r)}`).catch(() => null))).then((x) => setItems(x.filter(Boolean))); }, [api, compare.refs]);
-  if (!items) return <div style={{ color: SUB }}>{tNL("Laden…")}</div>;
-  if (!items.length) return <div><h1 style={{ fontSize: 22, marginTop: 0 }}>{tNL("Vergelijken")}</h1><p style={{ color: SUB }}>{tNL("Kies bij een product Vergelijken om het hier naast andere te zetten.")}</p></div>;
-  const keys = [...new Set(items.flatMap((p) => Object.keys(p.attributes || {})))].slice(0, 20);
-  const priceOf = (p) => { const ps = p.variants.map((v) => v.price).filter((v) => v != null); return ps.length ? Math.min(...ps) : null; };
-  const rows = [
-    [tNL("Prijs"), (p) => (priceOf(p) != null ? eur(priceOf(p)) : '-')],
-    [tNL("Merk"), (p) => p.brand || '-'],
-    [tNL("Categorie"), (p) => (p.category ? String(p.category).split('>').pop().trim() : '-')],
-    [tNL("Op voorraad"), (p) => p.variants.filter((v) => v.in_stock).map((v) => v.size || v.color || tNL("Standaard")).join(', ') || tNL("Uitverkocht")],
-    [tNL("Kleur"), (p) => [...new Set(p.variants.map((v) => v.color).filter(Boolean))].join(', ') || '-'],
-    ...(merchantHidden() ? [] : [[tNL("Verkocht door"), (p) => p.merchant?.name || '-']]),
-    ...keys.map((k) => [k.replace(/_/g, ' '), (p) => (p.attributes?.[k] == null ? '-' : String(p.attributes[k]))]),
-  ];
-  const th = { textAlign: 'left', padding: '8px 10px', borderBottom: `1px solid ${LINE}`, fontSize: 13, color: SUB, fontWeight: 600, verticalAlign: 'top', minWidth: 110 };
-  const td = { padding: '8px 10px', borderBottom: `1px solid ${LINE}`, fontSize: 14, verticalAlign: 'top', minWidth: 160 };
+// Balk onderin zodra er iets te vergelijken is: zonder balk zag je na "Vergelijken" niets gebeuren
+// (de enige ingang was een link in de footer).
+const COMPARE_BAR_CSS = '.shop-cmpbar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:35;width:min(560px,calc(100vw - 32px))}'
+  + '@media (max-width:720px){.shop-cmpbar{bottom:76px}}@media (max-width:520px){.shop-cmpbar-empty{display:none}}';
+function CompareBar({ api, compare, go, root }) {
+  const [info, setInfo] = useState({});
+  const refs = compare.refs;
+  useEffect(() => {
+    const missing = refs.filter((r) => !info[r]);
+    if (!missing.length) return undefined;
+    let live = true;
+    Promise.all(missing.map((r) => api(`/products/${encodeURIComponent(r)}`).then((p) => [r, { title: p.title, image: p.images?.[0] || null }]).catch(() => [r, { title: '', image: null }])))
+      .then((pairs) => { if (live) setInfo((cur) => ({ ...cur, ...Object.fromEntries(pairs) })); });
+    return () => { live = false; };
+  }, [api, refs, info]);
+  if (!refs.length) return null;
+  const n = refs.length;
+  const open = (e) => { e.preventDefault(); go('/vergelijken'); };
   return (
-    <div>
-      <h1 style={{ fontSize: 22, marginTop: 0 }}>{tNL("Vergelijken")}</h1>
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%' }}>
-          <thead><tr><th style={th} aria-label={tNL("Kenmerk")} />{items.map((p) => (
-            <th key={p.ref} style={{ ...td, fontWeight: 600 }}>
-              {p.images?.[0] && <img src={p.images[0]} alt="" style={productThumb({ width: 120, aspectRatio: '3 / 4', padding: '6%', marginBottom: 6 })} />}
-              <a href={productHref(p.ref)} onClick={(e) => { e.preventDefault(); go(`/p/${encodeURIComponent(p.ref)}`); }} style={{ color: INK }}>{p.title}</a>
-              <div><button type="button" style={{ background: 'none', border: 0, color: SUB, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 13 }} onClick={() => compare.toggle(p.ref)}>{tNL("Weghalen")}</button></div>
-            </th>))}</tr></thead>
-          <tbody>{rows.map(([label, fn]) => <tr key={label}><th scope="row" style={th}>{label}</th>{items.map((p) => <td key={p.ref} style={td}>{fn(p)}</td>)}</tr>)}</tbody>
+    <div className="shop-cmpbar" role="region" aria-label={tNL("Vergelijken")}>
+      <style>{COMPARE_BAR_CSS}</style>
+      <div style={{ background: 'var(--shop-bg, #fff)', color: INK, border: `1px solid ${LINE}`, boxShadow: '0 8px 24px rgba(0,0,0,.14)', display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          {[0, 1, 2, 3].map((i) => {
+            const r = refs[i]; const it = r ? info[r] : null;
+            return (
+              <div key={i} className={r ? undefined : 'shop-cmpbar-empty'} style={{ width: 40, height: 52, border: `1px ${r ? 'solid' : 'dashed'} ${LINE}`, background: '#fff', position: 'relative' }}>
+                {it?.image && <img src={it.image} alt={it.title || ''} title={it.title || ''} style={productThumb({ width: '100%', height: '100%', padding: 2 })} />}
+                {r && <button type="button" aria-label={tNLt`${it?.title || tNL("Product")} weghalen`} onClick={() => compare.toggle(r)}
+                  style={{ position: 'absolute', top: -7, right: -7, width: 18, height: 18, borderRadius: 999, border: `1px solid ${LINE}`, background: '#fff', color: SUB, fontSize: 12, lineHeight: '14px', padding: 0, cursor: 'pointer' }}>×</button>}
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: SUB }}>
+          {n === 1 ? tNL("Kies nog een product om te vergelijken.") : tNLt`${n} producten gekozen.`}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+          <a href={`${root}/vergelijken`} onClick={open} style={{ background: INK, color: 'var(--shop-bg, #fff)', padding: '8px 12px', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>{tNL("Bekijk vergelijking")}</a>
+          <button type="button" onClick={compare.clear} style={{ background: 'none', border: 0, color: SUB, textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 12 }}>{tNL("Wissen")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+// Vergelijkpagina: productkaarten bovenaan, daaronder per kenmerk een rij. Vaste kolombreedte zodat twee
+// producten niet over de hele pagina uitgerekt worden; de kenmerkkolom blijft staan bij horizontaal scrollen.
+const COMPARE_CSS = [
+  '.shop-cmp-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;margin:8px 0 28px}',
+  '.shop-cmp-head h1{font-family:var(--shop-font-heading,inherit);font-size:clamp(26px,3vw,36px);font-weight:500;line-height:1.1;margin:0}',
+  '.shop-cmp-head p{margin:6px 0 0;font-size:14px;color:var(--shop-muted,#6b7280)}',
+  '.shop-cmp-link{background:none;border:0;padding:0;font:inherit;font-size:14px;color:var(--shop-text,#111);text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+  '.shop-cmp-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}',
+  '.shop-cmp-t{border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;min-width:calc(170px + var(--cmp-cols) * 200px);max-width:calc(170px + var(--cmp-cols) * 360px)}.shop-cmp-labcol{width:170px}',
+  '.shop-cmp-t th,.shop-cmp-t td{text-align:left;vertical-align:top;padding:14px 18px;border-bottom:1px solid var(--shop-border,#e5e7eb);font-size:14px;line-height:1.45;background:var(--shop-bg,#fff)}',
+  '.shop-cmp-t thead th,.shop-cmp-t thead td{border-bottom:0;padding:0 18px 24px;font-weight:400}',
+  '.shop-cmp-t tbody tr:first-child>*{border-top:1px solid var(--shop-text,#111)}',
+  '.shop-cmp-t tbody tr:nth-child(even)>*{background:color-mix(in srgb,var(--shop-text,#111) 3%,var(--shop-bg,#fff))}',
+  '.shop-cmp-t tbody th{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--shop-muted,#6b7280)}',
+  '.shop-cmp-lab{position:sticky;left:0;z-index:1}',
+  '.shop-cmp-t tbody td,.shop-cmp-t thead th{text-align:center}.shop-cmp-chips,.shop-cmp-colors{justify-content:center}',
+  '.shop-cmp-t thead .shop-cmp-lab{vertical-align:bottom}',
+  '.shop-cmp-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}',
+  '.shop-cmp-img{position:relative;display:block;width:100%;aspect-ratio:3/4;background:#fff;border:1px solid var(--shop-border,#e5e7eb);margin-bottom:14px}',
+  '.shop-cmp-img a{display:block;width:100%;height:100%}.shop-cmp-img img{width:100%;height:100%;object-fit:contain;object-position:center;padding:4%;box-sizing:border-box;display:block}',
+  '.shop-cmp-x{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:999px;border:1px solid var(--shop-border,#e5e7eb);background:#fff;color:var(--shop-text,#111);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}',
+  '.shop-cmp-x:hover{border-color:var(--shop-text,#111)}',
+  '.shop-cmp-brand{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--shop-muted,#6b7280)}',
+  '.shop-cmp-title{font-size:15px;font-weight:600;line-height:1.35;color:var(--shop-text,#111);text-decoration:none}',
+  '.shop-cmp-title:hover{text-decoration:underline;text-underline-offset:3px}',
+  '.shop-cmp-price{font-size:16px;margin-top:2px}.shop-cmp-price small{font-size:12px;color:var(--shop-muted,#6b7280);margin-right:4px}',
+  '.shop-cmp-cta{margin-top:12px;width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 16px;border:1px solid var(--shop-text,#111);border-radius:var(--shop-radius,0);background:transparent;color:var(--shop-text,#111);font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none}',
+  '.shop-cmp-cta:hover{background:var(--shop-text,#111);color:var(--shop-bg,#fff)}',
+  '.shop-cmp-add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;aspect-ratio:3/4;border:1px dashed var(--shop-border,#d1d5db);padding:16px;text-align:center;font-size:14px;color:var(--shop-muted,#6b7280);margin-bottom:12px}',
+  '.shop-cmp-add strong{color:var(--shop-text,#111);font-weight:600}',
+  '.shop-cmp-toggle{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;color:var(--shop-text,#111);text-transform:none;letter-spacing:0;font-weight:400}',
+  '.shop-cmp-toggle input{width:16px;height:16px;margin:0;accent-color:var(--shop-primary,#111)}',
+  '.shop-cmp-chips{display:flex;flex-wrap:wrap;gap:6px}',
+  '.shop-cmp-chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:28px;padding:0 8px;box-sizing:border-box;border:1px solid var(--shop-border,#e5e7eb);background:#fff;border-radius:var(--shop-radius,0);font-size:13px}',
+  '.shop-cmp-chip--off{color:var(--shop-muted,#9ca3af);background:transparent;text-decoration:line-through}',
+  '.shop-cmp-colors{display:flex;flex-wrap:wrap;gap:6px 14px}',
+  '.shop-cmp-dot{display:inline-block;width:12px;height:12px;border-radius:999px;border:1px solid rgba(0,0,0,.18);margin-right:6px;vertical-align:-1px}',
+  '.shop-cmp-empty{max-width:520px;margin:24px auto;padding:40px 24px;text-align:center;border:1px dashed var(--shop-border,#d1d5db)}',
+  '.shop-cmp-empty h1{font-family:var(--shop-font-heading,inherit);font-size:28px;font-weight:500;margin:0 0 8px}',
+  '.shop-cmp-empty p{color:var(--shop-muted,#6b7280);margin:0 0 20px}',
+  '.shop-cmp-empty .shop-cmp-cta{display:inline-flex;margin:0}',
+  // Mobiel: twee producten passen naast elkaar; de plek voor een extra product valt weg, meer dan twee scrollt opzij.
+  '@media (max-width:720px){.shop-cmp-labcol{width:84px}.shop-cmp-t{min-width:calc(84px + var(--cmp-n) * 136px)}.shop-cmp-addcol{display:none}',
+  '.shop-cmp-t th,.shop-cmp-t td{padding:10px 6px}.shop-cmp-t thead th,.shop-cmp-t thead td{padding:0 6px 18px}.shop-cmp-toggle{font-size:12px;align-items:flex-start}.shop-cmp-cta{min-height:38px;padding:0 8px;font-size:13px}',
+  '.shop-cmp-t tbody th{font-size:11px;letter-spacing:.04em}.shop-cmp-title{font-size:14px}.shop-cmp-x{width:28px;height:28px;top:6px;right:6px}}',
+].join('');
+const SIZE_ORDER = ['xxxs', 'xxs', 'xs', 's', 'm', 'l', 'xl', 'xxl', '2xl', 'xxxl', '3xl', '4xl', '5xl'];
+// Maten op een logische volgorde: getallen oplopend (36, 37.5, 38), dan XS–XXL, dan de rest op naam.
+export function sortSizes(list) {
+  const key = (s) => {
+    const t = String(s).trim().toLowerCase();
+    const n = parseFloat(t.replace(',', '.'));
+    if (/^\d/.test(t) && !Number.isNaN(n)) return [0, n, t];
+    const i = SIZE_ORDER.indexOf(t);
+    return i >= 0 ? [1, i, t] : [2, 0, t];
+  };
+  return [...list].sort((a, b) => { const x = key(a); const y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]); });
+}
+// Alle maten van een product, één keer per maat; op voorraad als minstens één variant met die maat leverbaar is.
+export function sizeStock(variants) {
+  const m = new Map();
+  for (const v of variants || []) { if (!v.size) continue; const s = String(v.size).trim(); m.set(s, m.get(s) || !!v.in_stock); }
+  return sortSizes([...m.keys()]).map((s) => ({ size: s, inStock: m.get(s) }));
+}
+// Kenmerken die al een eigen rij of plek op de kaart hebben.
+const COMPARE_OWN = new Set(['kleur', 'kleuren', 'color', 'colour', 'maat', 'maten', 'size', 'merk', 'brand', 'prijs', 'price', 'categorie', 'category']);
+export function Compare({ api, compare, go }) {
+  const [items, setItems] = useState(null);
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const plus = usePlusConfig(api, shopSlug()) || {};
+  useEffect(() => { Promise.all(compare.refs.map((r) => api(`/products/${encodeURIComponent(r)}`).catch(() => null))).then((x) => setItems(x.filter(Boolean))); }, [api, compare.refs]);
+  const style = <style>{COMPARE_CSS}</style>;
+  if (!items) return <div style={{ color: SUB }}>{tNL("Laden…")}</div>;
+  if (!items.length) {
+    return (
+      <div className="shop-cmp-empty">{style}
+        <h1>{tNL("Vergelijken")}</h1>
+        <p>{tNL("Kies bij een product Vergelijken om het hier naast andere te zetten.")}</p>
+        <button type="button" className="shop-cmp-cta" onClick={() => go('/')}>{tNL("Verder winkelen")}</button>
+      </div>
+    );
+  }
+  const shown = new Map(items.map((p) => [p.ref, Object.fromEntries(shownAttributes(p.attributes).filter(([k]) => !COMPARE_OWN.has(attrLabel(k).toLowerCase())))]));
+  const keys = [...new Set(items.flatMap((p) => Object.keys(shown.get(p.ref))))].slice(0, 20);
+  const prices = (p) => p.variants.map((v) => v.price).filter((v) => v != null);
+  const colorsOf = (p) => [...new Set(p.variants.map((v) => v.color).filter(Boolean).map((c) => String(c).trim()))];
+  const stockText = (p) => (p.variants.some((v) => v.in_stock) ? tNL("Op voorraad") : tNL("Uitverkocht"));
+  // [label, waarde om te vergelijken, weergave]
+  const rows = [
+    [tNL("Categorie"), (p) => (p.category ? tShop(lastPart(p.category)) : '-')],
+    [tNL("Maten"), (p) => sizeStock(p.variants).map((x) => `${x.size}${x.inStock ? '' : '-'}`).join(',') || stockText(p), (p) => {
+      const sizes = sizeStock(p.variants);
+      if (!sizes.length) return stockText(p);
+      return <div className="shop-cmp-chips">{sizes.map((x) => (x.inStock
+        ? <span key={x.size} className="shop-cmp-chip">{x.size}</span>
+        : <span key={x.size} className="shop-cmp-chip shop-cmp-chip--off" title={tNL("Uitverkocht")}><s>{x.size}</s></span>))}</div>;
+    }],
+    [tNL("Kleur"), (p) => colorsOf(p).join(',') || '-', (p) => {
+      const cs = colorsOf(p);
+      if (!cs.length) return '-';
+      return <div className="shop-cmp-colors">{cs.map((c) => { const dot = swatchColor(c, plus.swatches, swatchOf); return <span key={c}>{dot && <span className="shop-cmp-dot" style={{ background: dot }} aria-hidden="true" />}{colorLabel(c.charAt(0).toUpperCase() + c.slice(1))}</span>; })}</div>;
+    }],
+    ...(merchantHidden() ? [] : [[tNL("Verkocht door"), (p) => p.merchant?.name || '-']]),
+    ...keys.map((k) => [attrLabel(k), (p) => (shown.get(p.ref)[k] == null ? '-' : attrValue(shown.get(p.ref)[k]))]),
+  ];
+  const differs = (val) => new Set(items.map((p) => String(val(p)).toLowerCase())).size > 1;
+  const visible = onlyDiff && items.length > 1 ? rows.filter(([, val]) => differs(val)) : rows;
+  const addCol = items.length < 4;
+  const cols = items.length + (addCol ? 1 : 0);
+  return (
+    <div className="shop-cmp">{style}
+      <div className="shop-cmp-head">
+        <div>
+          <h1>{tNL("Vergelijken")}</h1>
+          <p>{items.length === 1 ? tNL("Je hebt één product gekozen. Kies bij een ander product Vergelijken om ze naast elkaar te zien.") : tNLt`${items.length} van 4 producten`}</p>
+        </div>
+        <button type="button" className="shop-cmp-link" onClick={() => { compare.clear(); go('/'); }}>{tNL("Alles wissen")}</button>
+      </div>
+      <div className="shop-cmp-scroll">
+        <table className="shop-cmp-t" style={{ '--cmp-cols': cols, '--cmp-n': items.length }}>
+          <colgroup><col className="shop-cmp-labcol" />{items.map((p) => <col key={p.ref} />)}{addCol && <col className="shop-cmp-addcol" />}</colgroup>
+          <thead><tr>
+            <td className="shop-cmp-lab">
+              {items.length > 1 && <label className="shop-cmp-toggle"><input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />{tNL("Alleen verschillen tonen")}</label>}
+            </td>
+            {items.map((p) => {
+              const ps = prices(p); const min = ps.length ? Math.min(...ps) : null; const from = ps.length > 1 && Math.max(...ps) > min;
+              const open = (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); go(productPath(p)); };
+              return (
+                <th key={p.ref} scope="col">
+                  <div className="shop-cmp-card">
+                    <div className="shop-cmp-img">
+                      <a href={productHref(p)} onClick={open} tabIndex={-1} aria-hidden="true">{p.images?.[0] && <img src={p.images[0]} alt="" loading="lazy" />}</a>
+                      <button type="button" className="shop-cmp-x" aria-label={tNLt`${p.title} weghalen`} title={tNL("Weghalen")} onClick={() => compare.toggle(p.ref)}><ProIcon name="close" size={16} /></button>
+                    </div>
+                    {p.brand && <div className="shop-cmp-brand">{p.brand}</div>}
+                    <a className="shop-cmp-title" href={productHref(p)} onClick={open}>{p.title}</a>
+                    {min != null && <div className="shop-cmp-price">{from && <small>{tNL("vanaf")}</small>}{eur(min)}</div>}
+                    <a className="shop-cmp-cta" href={productHref(p)} onClick={open}>{tNL("Bekijk product")}</a>
+                  </div>
+                </th>
+              );
+            })}
+            {addCol && <td className="shop-cmp-addcol">
+              <div className="shop-cmp-add"><strong>{tNL("Nog een product toevoegen")}</strong>{tNL("Kies Vergelijken bij een product.")}</div>
+              <button type="button" className="shop-cmp-cta" style={{ width: '100%' }} onClick={() => go('/')}>{tNL("Verder winkelen")}</button>
+            </td>}
+          </tr></thead>
+          <tbody>
+            {visible.map(([label, val, render]) => (
+              <tr key={label}>
+                <th scope="row" className="shop-cmp-lab">{label}</th>
+                {items.map((p) => <td key={p.ref}>{render ? render(p) : val(p)}</td>)}
+                {addCol && <td className="shop-cmp-addcol" aria-hidden="true" />}
+              </tr>
+            ))}
+            {!visible.length && <tr><td className="shop-cmp-lab" /><td colSpan={cols} style={{ color: SUB }}>{tNL("Geen verschillen gevonden.")}</td></tr>}
+          </tbody>
         </table>
       </div>
     </div>
@@ -1194,10 +1530,11 @@ function ShopApp({ slug, root }) {
   setEventsUrl(slug);
   const wcfg = withMerchantPrivacy(applyAb('widgets', useWidgetConfig(api))); // A/B-test op widgets; winkelier verbergen
   setMerchantHidden(wcfg?.show_merchant?.enabled === false);
+  initPromoTracking(slug, useShopMarketing(api, slug)?.promotions); // banner-meting (growth/promoTracking.js)
   const { path, query, go } = useRoute(root);
   const th0 = useShopTheme(api, slug);
   const open = th0.ready && !th0.locked;
-  const [tree, setTree] = useState(null);
+  const [rawTree, setTree] = useState(null);
   const [shop, setShop] = useState(null); const [info, setInfo] = useState(null); const [err, setErr] = useState(null);
   const [cart, setCart] = useState(null);
   const [token, setTokenState] = useState(() => store.get(`nimbi-shop-token:${slug}`));
@@ -1213,7 +1550,14 @@ function ShopApp({ slug, root }) {
   const setToken = useCallback((t) => { store.set(`nimbi-shop-token:${slug}`, t); setTokenState(t); }, [slug]);
   const svc = useShopService({ api, slug, root, theme: th0, info, cart, update: cart ? (patch) => api(`/cart/${cart.id}`, { method: 'PUT', body: patch, token }).then(setCart) : null, path, query,
     setCur: (c) => { CUR = c; rerender((n) => n + 1); } }); // markt + A/B-thema
-  const th = svc.th;
+  // Winkelteksten (thema en categorienamen) in de taal van de bezoeker; de woordenlijst staat in het thema.
+  const visitorLang = shopLang();
+  const textDict = useMemo(() => shopDict(svc.th.theme, visitorLang), [svc.th.theme, visitorLang]);
+  setShopTexts(textDict, visitorLang);
+  useEffect(() => { laadFoutmeldingen(visitorLang); }, [visitorLang]); // meldingen van de server in de taal van de bezoeker
+  const shownTheme = useMemo(() => translateTheme(svc.th.theme, textDict, visitorLang), [svc.th.theme, textDict, visitorLang]);
+  const th = useMemo(() => (shownTheme === svc.th.theme ? svc.th : { ...svc.th, theme: shownTheme }), [svc.th, shownTheme]);
+  const tree = useMemo(() => translateTree(rawTree, textDict, visitorLang), [rawTree, textDict, visitorLang]);
 
   useEffect(() => {
     api('').then((s) => { setShop(s); document.title = s.name; }).catch((e) => setErr(e.message));
@@ -1230,7 +1574,7 @@ function ShopApp({ slug, root }) {
   }, [api, cartKey, slug, open]);
   // Categorieboom: voor het grote categoriemenu en nette categorie-adressen (/categorie/dames/jassen).
   const needTree = open;
-  useEffect(() => { if (needTree && !tree) api('/categories').then(setTree).catch(() => setTree([])); }, [api, needTree, tree]);
+  useEffect(() => { if (needTree && !rawTree) api('/categories').then(setTree).catch(() => setTree([])); }, [api, needTree, rawTree]);
   const menu = useMenuItems(th.theme, { pages, categories: tree });
   useShopHead(path, { noindex: th.preview });
   useEffect(() => { if (token) api('/account', { token }).then(setAccount).catch(() => { setAccount(null); }); else setAccount(null); }, [api, token]);
@@ -1243,19 +1587,21 @@ function ShopApp({ slug, root }) {
   const update = useCallback(async (patch) => { const c = await api(`/cart/${cart.id}`, { method: 'PUT', body: patch, token }); setCart(c); return c; }, [api, cart, token]);
   const addToCart = useCallback(async (line) => {
     if (!cart) { const c = await api('/cart', { method: 'POST', body: { lines: [line] } }); store.set(cartKey, c.id); setCart(c); return; }
-    const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}) })));
-    const same = lines.find((l) => l.sku_ref === line.sku_ref && l.ref === line.ref && JSON.stringify(l.properties || null) === JSON.stringify(line.properties || null));
+    const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}), ...(l.service ? { service: l.service } : {}) })));
+    const same = !line.service && lines.find((l) => !l.service && l.sku_ref === line.sku_ref && l.ref === line.ref && JSON.stringify(l.properties || null) === JSON.stringify(line.properties || null));
     if (same) same.quantity = Math.min(20, same.quantity + line.quantity); else lines.push(line);
     await update({ lines });
   }, [api, cart, cartKey, update]);
-  const onPaid = useCallback(() => { store.set(cartKey, null); setCart(null); }, [cartKey]);
+  const onPaid = useCallback(() => { store.set(cartKey, null); setCart(null); keuzehulpOrder(api, new URLSearchParams(window.location.search).get('checkout')); }, [cartKey, api]);
   const addLines = useCallback(async (more) => {
     if (!cart) { const c = await api('/cart', { method: 'POST', body: { lines: more } }); store.set(cartKey, c.id); setCart(c); return; }
-    const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}) })));
+    const lines = cart.quote.parts.flatMap((p) => p.lines.map((l) => ({ ref: l.ref, sku_ref: l.sku_ref, quantity: l.quantity, ...(l.properties ? { properties: l.properties } : {}), ...(l.service ? { service: l.service } : {}) })));
     await update({ lines: [...lines, ...more.map(({ ref, sku_ref, quantity }) => ({ ref, sku_ref, quantity }))] });
   }, [api, cart, cartKey, update]);
 
   useGrowthTracking({ slug, path, query, cartCount: cart?.item_count || 0, token }); // Groei: bezoek en funnel zonder cookies
+  const catalogus = useCatalogus(api); // merken A-Z, sale per merk, aanmeldpagina winkeliers
+  useWebMcp({ api, slug, root, go, addToCart }); // WebMCP-tools als de winkel het aan heeft en de browser het kent
   const donker = useShopDonkerActief();
   if (err) return <div style={{ fontFamily: 'system-ui, sans-serif', padding: 40 }}><Err text={err} /></div>;
   if (!shop || !th.ready) return <div style={{ fontFamily: 'system-ui, sans-serif', padding: 40, color: '#6b7280' }}>{tNL("Laden…")}</div>;
@@ -1265,6 +1611,7 @@ function ShopApp({ slug, root }) {
       <div className="nimbi-shop" style={{ fontFamily: 'var(--shop-font-body, system-ui, sans-serif)', color: INK, background: 'var(--shop-bg, #fff)', minHeight: '100vh' }}>
         <ThemeStyle theme={th.theme} />
         <style>{SHOP_DONKER_CSS}</style>
+        <style>{A11Y_CSS}</style>
         {th.preview && <PreviewBanner draft={th.draft} live={th.live} slug={slug} />}
         {children}
       </div>
@@ -1272,9 +1619,11 @@ function ShopApp({ slug, root }) {
   );
   if (th.locked) return frame(<PasswordPage api={api} theme={th.theme} shop={shop} page={th.passwordPage} newsletter={wcfg?.newsletter} onUnlocked={th.unlocked} />);
   const product = path.match(/^\/p\/(.+)$/);
-  const known = path === '/' || !!product || path.startsWith('/c/') || ['/winkelwagen', '/afrekenen', '/bedankt', '/bestelling', '/account', '/wachtwoord'].includes(path) || path.startsWith('/pagina/') || path === '/blog' || path === '/verlanglijst' || path === '/snel-bestellen' || path === '/abonnementen' || path === '/abonnement' || path === '/vergelijken' || path === '/beoordelen' || path === '/retourneren' || /^\/verlanglijst\/[A-Za-z0-9_-]{20,64}$/.test(path)
+  const known = path === '/' || !!product || path.startsWith('/c/') || ['/winkelwagen', '/afrekenen', '/bedankt', '/bestelling', '/account', '/wachtwoord', '/voorkeuren'].includes(path) || path.startsWith('/pagina/') || path === '/blog' || path === '/verlanglijst' || path === '/snel-bestellen' || path === '/abonnementen' || path === '/abonnement' || path === '/vergelijken' || path === '/beoordelen' || path === '/retourneren' || /^\/verlanglijst\/[A-Za-z0-9_-]{20,64}$/.test(path)
     || path === '/producten' || /^\/categorie\/[a-z0-9/-]+$/.test(path) || SERVICE_PATHS.includes(path)
-    || path === '/deals' || /^\/(merk|deal)\/[^/]+$/.test(path);
+    || path === '/deals' || /^\/(merk|deal)\/[^/]+$/.test(path) || path === '/foto' || LEGAL_PATHS.includes(path) || /^\/afspraak\/\d{1,15}\.[A-Za-z0-9_-]{32}$/.test(path)
+    || path === '/merken' || /^\/merk\/[^/]+\/sale(\/[a-z0-9/-]+)?$/.test(path) || catalogus === undefined || path === catalogus?.sellPath;
+  const saleMatch = path.match(/^\/merk\/([^/]+)\/sale(?:\/([a-z0-9/-]+))?$/);
   const cmsMatch = path.match(/^\/(pagina|merk|deal)\/([^/]+)$/);
   const cmsKind = cmsMatch ? { pagina: 'page', merk: 'brand', deal: 'deal' }[cmsMatch[1]] : null;
   const cmsSlug = cmsMatch ? safeDecode(cmsMatch[2]) : null;
@@ -1310,7 +1659,7 @@ function ShopApp({ slug, root }) {
     <>
       {svc.selector}
       <select aria-label={tNL("Taal")} style={selectStyle} value={(() => { try { return window.localStorage.getItem('nimbi_language') || 'nl'; } catch { return 'nl'; } })()} onChange={(e) => setLanguage(e.target.value)}>
-        <option value="nl">NL</option><option value="en">EN</option><option value="es-419">ES</option></select>
+        {SHOP_LANGUAGES.map((l) => <option key={l.code} value={l.code} title={l.name} lang={l.code}>{l.short}</option>)}</select>
       {info?.currencies?.length > 0 && !svc.market && <select aria-label={tNL("Valuta")} style={selectStyle} value={CUR.code} onChange={(e) => setCurrency(e.target.value)}>
         <option value="EUR">EUR</option>{info.currencies.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select>}
       <button type="button" className="shop-donker-knop" aria-pressed={donker} aria-label={tNL("Donkere modus")} title={donker ? tNL("Lichte modus") : tNL("Donkere modus")} onClick={() => zetShopDonker(!donker)}
@@ -1324,8 +1673,10 @@ function ShopApp({ slug, root }) {
   );
   return frame(
     <>
+      <SkipLink />
       <AnnouncementBar theme={th.theme} root={root} go={go} slug={slug} />
       <CmsAnnouncement api={api} theme={th.theme} root={root} go={go} slug={slug} />
+      {seasonAnnouncement(info) && <div role="region" aria-label={tNL("Aankondiging")} className="shop-season-announcement" style={{ background: th.theme.announcement?.background || '#111', color: th.theme.announcement?.color || '#fff', fontSize: 14, textAlign: 'center', padding: '8px 16px' }}>{seasonAnnouncement(info)}</div>}
       <InviteBanner api={api} />
       <ShopHeader theme={th.theme} shop={shop} root={root} go={go} menu={menu} search={<SearchBox api={api} go={go} pro={proHeader} />} tools={storeHeader || proHeader ? null : tools} accountLabel={accountLabel}
         icons={storeHeader ? <StoreIcons root={root} go={go} wishCount={wish.refs.length} cartCount={cart?.item_count || 0} accountLabel={accountLabel} />
@@ -1333,33 +1684,44 @@ function ShopApp({ slug, root }) {
       {info?.payments?.test && <div style={{ background: '#fffbeb', color: '#92400e', fontSize: 13, textAlign: 'center', padding: 6 }}>{tNL("Testwinkel: bestellingen worden niet echt betaald of verzonden.")}</div>}
       <CmsBlocks api={api} placement="header" root={root} go={go} frame />
       {customHome && (
-        <main style={{ padding: '0 0 32px' }}>
+        <main id={MAIN_ID} tabIndex={-1} style={{ padding: '0 0 32px' }}>
           <CmsBlocks api={api} placement="home_top" root={root} go={go} frame />
           <HomeSections sections={th.theme.home.sections} api={api} go={go} root={root} wcfg={wcfg} ProductGrid={ProductGrid} title={shop.name}
             renderCatalog={({ embedded }) => <Catalog api={api} go={go} query={query} addLines={addLines} embedded={embedded} tree={tree} root={root} />} />
+          {/* Klantfoto's op home: aan in de instellingen en niet al als sectie in het thema geplaatst. */}
+          {wcfg?.ugc?.enabled && wcfg?.ugc?.home?.enabled && !(th.theme.home.sections || []).some((x) => x?.type === 'ugc_gallery' && x.enabled !== false)
+            && <UgcGallery api={api} go={go} root={root} placement="gallery" />}
           <CmsBlocks api={api} placement="home_bottom" root={root} go={go} frame />
         </main>
       )}
-      {!customHome && <main style={{ maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto', padding: '24px 16px 64px' }}>
+      {!customHome && <main id={MAIN_ID} tabIndex={-1} style={{ maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto', padding: '24px 16px 64px' }}>
         {svc.banner(path)}
         {homeRoute && <CmsBlocks api={api} placement="home_top" root={root} go={go} />}
         {path === '/' && <Catalog api={api} go={go} query={query} addLines={addLines} tree={tree} root={root} listing={!homeRoute} />}
+        {path === '/' && wcfg?.ugc?.enabled && wcfg?.ugc?.home?.enabled && <UgcGallery api={api} go={go} root={root} placement="gallery" style={{ padding: 0, margin: '32px 0 0' }} />}
         {homeRoute && <CmsBlocks api={api} placement="home_bottom" root={root} go={go} style={{ marginTop: 32 }} />}
+        {path === '/producten' && query.get('keuzehulp') && <KeuzehulpResultBar quiz={query.get('keuzehulp')} go={go} />}
+        {path === '/foto' && <PhotoResults go={go} />}
         {path === '/producten' && <Catalog key="all" api={api} go={go} query={query} addLines={addLines} embedded tree={tree} root={root} listing />}
         {catMatch && catNode && <Catalog key={path} api={api} go={go} query={new URLSearchParams({ categorie: catNode.path })} tree={tree} root={root} listing />}
         {catMatch && tree && !catNode && <Redirecting api={api} path={path} go={go} />}
         {path.startsWith('/c/') && <Catalog key={path} api={api} go={go} query={query} collection={decodeURIComponent(path.slice(3))} root={root} listing />}
         {!known && <Redirecting api={api} path={path} go={go} />}
-        {product && <Product api={api} refId={decodeURIComponent(product[1])} addToCart={addToCart} go={go} token={token} wish={wish} compare={compare} wcfg={wcfg} root={root} />}
+        {product && <Product api={api} refId={refFromPath(path)} addToCart={addToCart} go={go} token={token} wish={wish} compare={compare} wcfg={wcfg} root={root} />}
         {cmsKind && cmsSlug && <CmsPageView key={`${cmsKind}:${cmsSlug}`} api={api} go={go} root={root} kind={cmsKind} pageSlug={cmsSlug} wcfg={wcfg} ProductGrid={ProductGrid}
           renderCatalog={({ embedded }) => <Catalog api={api} go={go} query={query} addLines={addLines} embedded={embedded} root={root} />}
-          renderNotFound={() => <Redirecting api={api} path={path} go={go} />} BlogArticle={BlogArticle} />}
+          renderNotFound={() => <Redirecting api={api} path={path} go={go} />} BlogArticle={BlogArticle} token={token} />}
         {((path.startsWith('/pagina/') && !cmsMatch) || (cmsMatch && !cmsSlug)) && <Redirecting api={api} path={path} go={go} />}
         {path === '/deals' && <DealsOverview api={api} go={go} root={root} />}
+        {path === '/merken' && <BrandIndex api={api} go={go} root={root} />}
+        {saleMatch && <BrandSalePage key={path} api={api} go={go} root={root} segment={safeDecode(saleMatch[1]) || ''} category={saleMatch[2] || null} ProductGrid={ProductGrid} />}
+        {catalogus?.sellPath && path === catalogus.sellPath && <SellPage api={api} go={go} root={root} path={path} />}
         {path === '/blog' && <BlogIndex api={api} go={go} root={root} query={query} />}
         {path === '/verlanglijst' && <Wishlist api={api} wish={wish} go={go} token={token} wcfg={wcfg} />}
         {sharedWish && <SharedWishlist api={api} shareToken={sharedWish[1]} go={go} />}
         {path === '/beoordelen' && <MerchantReviewForm api={api} cfg={wcfg} />}
+        {path === '/beoordelen' && <ReportLink go={go} root={root} label={tNL("Deze verkoper of zijn producten melden")} style={{ marginTop: 16 }} />}
+        <LegalRoutes path={path} api={api} token={token} account={account} query={query} go={go} />
         {path === '/vergelijken' && <Compare api={api} compare={compare} go={go} />}
         {path === '/snel-bestellen' && <QuickOrder api={api} addLines={addLines} go={go} />}
         {path === '/winkelwagen' && <CmsBlocks api={api} placement="cart" root={root} go={go} />}
@@ -1370,9 +1732,11 @@ function ShopApp({ slug, root }) {
         {path === '/afrekenen' && <Checkout api={api} cart={cart} info={info} token={token} account={account} root={root} />}
         {path === '/bedankt' && <ThankYou api={api} query={query} onPaid={onPaid} go={go} />}
         {path === '/bestelling' && <Lookup api={api} cartKey={cartKey} root={root} go={go} />}
+        {/^\/afspraak\/[^/]+$/.test(path) && <AppointmentPage api={api} linkToken={path.split('/')[2]} />}
         {path === '/retourneren' && <ReturnPortal api={api} token={token} account={account} root={root} query={query} go={go} info={info} />}
         {path === '/account' && <Account api={api} token={token} setToken={setToken} root={root} cartKey={cartKey} cart={cart} addLines={addLines} go={go} />}
         {path === '/wachtwoord' && <NewPassword api={api} query={query} setToken={setToken} go={go} />}
+        {path === '/voorkeuren' && <MailPreferences api={api} t={query.get('t')} token={query.get('t') ? null : token} />}
         {path === '/contact' && <ContactPage api={api} query={query} go={go} info={info} />}
         {path === '/berichten' && <MessagesPage api={api} />}
       </main>}
@@ -1386,7 +1750,10 @@ function ShopApp({ slug, root }) {
       <ShopFooter theme={th.theme} shop={shop} info={info} pages={pages} root={root} go={go} api={api}
         before={wcfg?.external?.show_badge !== false ? <div style={{ paddingTop: 20, textAlign: 'center' }}><ShopRating api={api} go={wcfg?.reviews?.merchant_reviews !== false ? go : null} /></div> : null}
         settings={footerSettings}
-        extraLinks={[...svc.footerLinks, { id: 'volgen', label: tNL("Bestelling volgen"), link: { type: 'url', value: '/bestelling' } }, { id: 'retour', label: tNL("Retourneren"), link: { type: 'url', value: '/retourneren' } }, ...(compare.refs.length > 0 ? [{ id: 'vergelijk', label: `${tNL("Vergelijken")} (${compare.refs.length})`, link: { type: 'url', value: '/vergelijken' } }] : []), { id: 'snel', label: tNL("Snel bestellen"), link: { type: 'url', value: '/snel-bestellen' } }, ...(hasPlans ? [{ id: 'abo', label: tNL("Abonnementen"), link: { type: 'url', value: '/abonnementen' } }] : [])]} />
+        extraLinks={[...svc.footerLinks, { id: 'volgen', label: tNL("Bestelling volgen"), link: { type: 'url', value: '/bestelling' } }, { id: 'retour', label: tNL("Retourneren"), link: { type: 'url', value: '/retourneren' } }, ...(compare.refs.length > 0 ? [{ id: 'vergelijk', label: `${tNL("Vergelijken")} (${compare.refs.length})`, link: { type: 'url', value: '/vergelijken' } }] : []), { id: 'snel', label: tNL("Snel bestellen"), link: { type: 'url', value: '/snel-bestellen' } }, ...(hasPlans ? [{ id: 'abo', label: tNL("Abonnementen"), link: { type: 'url', value: '/abonnementen' } }] : []),
+          ...(catalogus?.brandsInFooter ? [{ id: 'merken', label: tNL("Alle merken"), link: { type: 'brands' } }] : []),
+          ...(catalogus?.sellInFooter ? [{ id: 'verkopen', label: catalogus.sellTitle, link: { type: 'url', value: catalogus.sellPath } }] : []), ...legalFooterLinks()]} />
+      {!['/vergelijken', '/afrekenen', '/bedankt'].includes(path) && <CompareBar api={api} compare={compare} go={go} root={root} />}
       <RecentPurchases api={api} cfg={wcfg} go={go} />
       <NewsletterPopup api={api} cfg={wcfg} slug={slug} />
       <ConsentBanner api={api} slug={slug} path={path} />

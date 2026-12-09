@@ -6,6 +6,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
+import { shopLocale } from '../front/shopTexts'; // datums in de taal van de bezoeker
 import { INK, SUB, LINE, OK, btn, ghost, input, linkBtn, eurText, Err, Field } from '../checkout/ui';
 
 // ── Uitnodigingscode (alleen in het geheugen) ───────────────────────────────
@@ -123,7 +124,7 @@ export function LoyaltyAccount({ api, token }) {
         <div><div style={{ fontSize: 13, color: SUB }}>{tNL("Kaartnummer")}</div><div style={{ fontWeight: 600 }}>{st.member_number}</div></div>
       </div>
       {st.pending?.length > 0 && <p style={{ fontSize: 14, margin: '0 0 8px' }}>{tNL("Nog te ontvangen")}: {st.pending.map((p) => tNLt`${p.points} punten voor bestelling ${p.order}`).join(', ')}</p>}
-      {st.expiring?.length > 0 && <p style={{ fontSize: 14, color: '#92400e', margin: '0 0 8px' }}>{st.expiring.map((x) => tNLt`${x.points} punten vervallen op ${new Date(x.expires_at).toLocaleDateString('nl-NL')}`).join(', ')}</p>}
+      {st.expiring?.length > 0 && <p style={{ fontSize: 14, color: '#92400e', margin: '0 0 8px' }}>{st.expiring.map((x) => tNLt`${x.points} punten vervallen op ${new Date(x.expires_at).toLocaleDateString(shopLocale())}`).join(', ')}</p>}
       {st.referral && (
         <div style={{ background: '#fafafa', border: `1px solid ${LINE}`, padding: 12, margin: '8px 0 12px' }}>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>{tNL("Nodig een vriend uit")}</div>
@@ -141,7 +142,7 @@ export function LoyaltyAccount({ api, token }) {
           <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse', marginTop: 8 }}>
             <tbody>{st.ledger.map((x, i) => (
               <tr key={i} style={{ borderTop: `1px solid ${LINE}` }}>
-                <td style={{ padding: '6px 4px', color: SUB, whiteSpace: 'nowrap' }}>{new Date(x.at).toLocaleDateString('nl-NL')}</td>
+                <td style={{ padding: '6px 4px', color: SUB, whiteSpace: 'nowrap' }}>{new Date(x.at).toLocaleDateString(shopLocale())}</td>
                 <td style={{ padding: '6px 4px' }}>{x.text}<span style={{ color: SUB }}> · {x.channel === 'webshop' ? tNL("online") : tNL("winkel")}</span></td>
                 <td style={{ padding: '6px 4px', textAlign: 'right', fontWeight: 600, color: x.points < 0 ? INK : OK }}>{x.points > 0 ? `+${x.points}` : x.points}</td>
               </tr>))}</tbody>

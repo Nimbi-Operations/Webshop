@@ -1,10 +1,11 @@
 // Productpagina-extra's (F10): video (YouTube/Vimeo pas na een klik, zonder cookies vooraf; of een
-// eigen MP4), maattabel, kleurstalen uit de instellingen van de winkel, personalisatievelden met
+// eigen MP4/WebM met poster, ook pas na een klik), maattabel, kleurstalen uit de instellingen van de winkel, personalisatievelden met
 // meerprijs, pre-order/nabestelling. Gegevens: GET /checkout-plus/products/:ref.
 
 import React, { useEffect, useState } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
-import { SUB, LINE, BG, ghost, input, label, linkBtn, eurText } from './ui';
+import { SUB, LINE, BG, input, label, linkBtn, eurText } from './ui';
+import { useDialog } from '../legal/a11y';
 
 export function useProductExtras(api, ref) {
   const [x, setX] = useState(null);
@@ -21,37 +22,94 @@ export function swatchColor(name, swatches, fallback = () => null) {
   return word ? swatches[word] : fallback(name);
 }
 
-export function ProductVideo({ video }) {
-  const [play, setPlay] = useState(false);
+// Afspeelknop (eigen SVG, geen pictogramlettertype of externe bron).
+function PlayMark({ size = 56 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+      <circle cx="28" cy="28" r="27" fill="rgba(17,24,39,.72)" stroke="#fff" strokeWidth="2" />
+      <path d="M23 18.5v19l15-9.5z" fill="#fff" />
+    </svg>
+  );
+}
+
+/** Mag dit een video zijn die we zelf afspelen (bestand) of een speler van YouTube/Vimeo (alleen hun privacy-adressen)? */
+export function videoMode(video) {
   if (!video) return null;
-  if (video.kind === 'mp4') {
-    return <video controls preload="none" playsInline style={{ width: '100%', marginTop: 12, background: '#000' }} aria-label={video.title || tNL("Productvideo")}><source src={video.url} type="video/mp4" /></video>;
+  if (typeof video.url === 'string' && /^(https:\/\/|\/api\/files\/)/.test(video.url) && ['mp4', 'webm'].includes(video.kind)) return 'file';
+  if (typeof video.embed_url === 'string' && /^https:\/\/(www\.youtube-nocookie\.com\/embed\/|player\.vimeo\.com\/video\/)/.test(video.embed_url)) return 'embed';
+  return null;
+}
+
+/**
+ * Productvideo als gevel: eerst alleen de poster (eigen foto van de winkel) met een afspeelknop. Pas na de klik laadt
+ * het videobestand of de speler van YouTube (youtube-nocookie) of Vimeo (dnt); daarvoor gaat er niets naar die diensten.
+ * Nooit vanzelf: alleen na een klik van de bezoeker. start: meteen spelen (de bezoeker klikte al op de videoknop in de galerij).
+ */
+export function ProductVideo({ video, start = false, style = null }) {
+  const [play, setPlay] = useState(!!start);
+  const key = video ? (video.url || video.embed_url) : '';
+  useEffect(() => { setPlay(!!start); }, [key, start]);
+  const mode = videoMode(video);
+  if (!mode) return null;
+  const title = video.title || tNL("Productvideo");
+  const box = { position: 'relative', width: '100%', aspectRatio: '16 / 9', background: '#000', marginTop: 12, overflow: 'hidden', ...style };
+  if (play && mode === 'file') {
+    return (
+      <div style={box}>
+        <video controls autoPlay playsInline preload="metadata" poster={video.poster || undefined} aria-label={title}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}>
+          <source src={video.url} type={video.type || (video.kind === 'webm' ? 'video/webm' : 'video/mp4')} />
+        </video>
+      </div>
+    );
   }
   if (play) {
     return (
-      <div style={{ position: 'relative', paddingTop: '56.25%', marginTop: 12, background: '#000' }}>
-        <iframe src={video.embed_url} title={video.title || tNL("Productvideo")} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+      <div style={box}>
+        <iframe src={video.embed_url} title={title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} />
       </div>
     );
   }
   return (
-    <div style={{ marginTop: 12, border: `1px solid ${LINE}`, background: BG, padding: 16, textAlign: 'center' }}>
-      <button type="button" onClick={() => setPlay(true)} style={{ ...ghost, fontSize: 15, fontWeight: 600 }} aria-label={tNL("Video afspelen")}>▶ {video.title || tNL("Bekijk de video")}</button>
-      <p style={{ fontSize: 12, color: SUB, margin: '8px 0 0' }}>{tNLt`De video komt van ${video.provider}. Pas als je op afspelen klikt, maken we verbinding en kan ${video.provider} gegevens verwerken.`}</p>
+    <div style={box}>
+      <button type="button" onClick={() => setPlay(true)} aria-label={tNLt`Video afspelen: ${title}`}
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {video.poster && <img src={video.poster} alt="" loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+        <span style={{ position: 'relative' }}><PlayMark /></span>
+        {video.title && <span style={{ position: 'absolute', left: 12, bottom: 10, right: 12, color: '#fff', fontSize: 14, fontWeight: 600, textAlign: 'left', textShadow: '0 1px 3px rgba(0,0,0,.7)' }}>{video.title}</span>}
+      </button>
+      {mode === 'embed' && (
+        <p style={{ position: 'absolute', left: 0, right: 0, top: 0, margin: 0, padding: '6px 10px', fontSize: 11, color: '#fff', background: 'rgba(0,0,0,.55)', pointerEvents: 'none' }}>
+          {tNLt`De video komt van ${video.provider}. Pas als je op afspelen klikt, maken we verbinding en kan ${video.provider} gegevens verwerken.`}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** Miniatuur in de rij foto's van de productgalerij: de poster met een kleine afspeelknop. */
+export function VideoThumb({ video, active = false, onClick, className, style = null, size = 28 }) {
+  if (!videoMode(video)) return null;
+  return (
+    <button type="button" className={className} onClick={onClick} aria-label={tNL("Productvideo bekijken")} aria-current={active ? 'true' : undefined}
+      style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#111827', cursor: 'pointer', overflow: 'hidden', ...style }}>
+      {video.poster && <img src={video.poster} alt="" loading="lazy" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.85 }} />}
+      <span style={{ position: 'relative' }}><PlayMark size={size} /></span>
+    </button>
   );
 }
 
 export function SizeChart({ chart }) {
   const [open, setOpen] = useState(false);
+  const dialogRef = useDialog(open && !!chart, () => setOpen(false)); // focus vast in het venster, Escape sluit
   if (!chart) return null;
   const cell = { padding: '6px 10px', borderBottom: `1px solid ${LINE}`, textAlign: 'left', fontSize: 14 };
   return (
     <>
-      <button type="button" style={{ ...linkBtn, fontSize: 13, marginLeft: 8 }} onClick={() => setOpen(true)}>{tNL("Maattabel")}</button>
+      <button type="button" style={{ ...linkBtn, fontSize: 13, marginLeft: 8 }} onClick={() => setOpen(true)} aria-haspopup="dialog">{tNL("Maattabel")}</button>
       {open && (
-        <div role="dialog" aria-modal="true" aria-label={chart.name} onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={chart.name} onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', maxWidth: 640, width: '100%', maxHeight: '85vh', overflow: 'auto', padding: 20, position: 'relative' }}>
             <button type="button" aria-label={tNL("Sluiten")} onClick={() => setOpen(false)} style={{ position: 'absolute', right: 10, top: 6, background: 'none', border: 0, fontSize: 22, cursor: 'pointer' }}>×</button>
             <h2 style={{ marginTop: 0, fontSize: 19 }}>{chart.name}</h2>

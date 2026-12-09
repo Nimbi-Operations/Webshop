@@ -9,6 +9,7 @@ import { mergeTheme, themeCss, fontCssList, linkHref, isExternal, safeImg, annou
 import { useAutoFooterColumns } from './StoreChrome';
 import { ProAnnouncement, ProFooter, ProDrawerLinks } from './ProChrome'; // stijl High-end (layout.header/footer = 'pro')
 import { ProIcon } from './ProIcons';
+import { returnCheckText } from '../levering';
 
 // ── Thema laden ──────────────────────────────────────────────────────────────
 /**
@@ -384,7 +385,7 @@ export function ShopFooter({ theme, shop, info, pages, root, go, before = null, 
           <span>{f.copyright || `© ${new Date().getFullYear()} ${shop.name}`}</span>
           {legal.map((l) => <a key={l.href} href={l.href} style={{ ...footLink, fontSize: 13 }}>{l.label}</a>)}
           {(f.legal?.extra || []).map((l) => <ThemeLink key={l.id || l.label} link={l.link} root={root} go={go} style={{ ...footLink, fontSize: 13 }}>{l.label}</ThemeLink>)}
-          {f.legal?.returns && info?.return_days ? <span>{tNLt`${info.return_days} dagen bedenktijd`}</span> : null}
+          {f.legal?.returns && returnCheckText(info) ? <span>{returnCheckText(info)}</span> : null}
           {/* Cookietoestemming opnieuw openen: de banner luistert naar dit event. */}
           <button type="button" onClick={() => window.dispatchEvent(new Event('nimbi:cookie-settings'))}
             style={{ ...footLink, fontSize: 13, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline', fontFamily: 'inherit' }}>{tNL("Cookie-instellingen")}</button>
