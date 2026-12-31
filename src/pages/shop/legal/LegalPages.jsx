@@ -8,9 +8,12 @@
 
 import React from 'react';
 import { tNL } from '../../../i18n/tNL';
-import Withdrawal from './Withdrawal';
-import NoticeForm from './NoticeForm';
-import { RankingInfo, AccessibilityStatement } from './InfoPages';
+import { luiePagina } from '../front/luiePagina';
+
+const Withdrawal = luiePagina(() => import('./Withdrawal'));
+const NoticeForm = luiePagina(() => import('./NoticeForm'));
+const RankingInfo = luiePagina(() => import('./InfoPages').then((m) => ({ default: m.RankingInfo })));
+const AccessibilityStatement = luiePagina(() => import('./InfoPages').then((m) => ({ default: m.AccessibilityStatement })));
 
 export const LEGAL_PATHS = ['/herroepen', '/melden', '/sortering', '/toegankelijkheid'];
 export const MAIN_ID = 'shop-main';
@@ -54,7 +57,7 @@ export function ReportLink({ go, root = '', refId = null, label = null, style = 
   try { params.set('url', window.location.href); } catch { /* geen adres */ }
   const to = `/melden?${params.toString()}`;
   return (
-    <a href={`${root}${to}`} onClick={(e) => { if (go) { e.preventDefault(); go(to); } }} style={{ ...small, display: 'inline-block', ...(style || {}) }}>
+    <a href={`${root}${to}`} onClick={(e) => { if (go) { e.preventDefault(); go(to); } }} className="shop-tap" style={{ ...small, ...(style || {}) }}>
       {label || tNL("Dit product melden")}
     </a>
   );
@@ -63,7 +66,7 @@ export function ReportLink({ go, root = '', refId = null, label = null, style = 
 /** Kleine link naast Sorteren naar de uitleg over de volgorde. */
 export function RankingNote({ go, root = '' }) {
   return (
-    <a href={`${root}/sortering`} onClick={(e) => { if (go) { e.preventDefault(); go('/sortering'); } }} style={small}>
+    <a href={`${root}/sortering`} onClick={(e) => { if (go) { e.preventDefault(); go('/sortering'); } }} className="shop-tap" style={small}>
       {tNL("Hoe we zoekresultaten sorteren")}
     </a>
   );

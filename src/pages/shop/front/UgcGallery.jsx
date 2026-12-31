@@ -11,10 +11,12 @@ import { ShopLook } from './proKit';
 import { productPath } from '../productPath';
 import { getConsent, onConsentChange, openCookieSettings } from '../checkout/consent';
 import { embedState, hotspotPos, postLink, NETWORK_LABEL } from './ugcGate';
+import { Vanaf } from './geld';
+import { useDialog } from '../legal/a11y';
 
 const MUTED = 'var(--shop-muted, #4b5563)';
 const LINE = 'var(--shop-line, #e5e7eb)';
-const wrapStyle = { maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto 36px', padding: '0 16px' };
+const wrapStyle = { maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto 36px', padding: '0 var(--v-rand, 16px)' };
 const h2Style = { fontSize: 24, margin: '0 0 6px', fontFamily: 'var(--shop-font-heading)' };
 
 function useConsent() {
@@ -44,7 +46,7 @@ function ProductRow({ h, root, go, onPick }) {
       <span style={{ minWidth: 0 }}>
         {p.brand && <span style={{ display: 'block', fontSize: 12, color: MUTED }}>{p.brand}</span>}
         <span style={{ display: 'block', fontSize: 14 }}>{p.title}</span>
-        {p.price != null && <span style={{ fontSize: 14, fontWeight: 600 }}>{money(p.price)}</span>}
+        {p.price != null && <span style={{ fontSize: 14, fontWeight: 600 }}><Vanaf p={p} />{money(p.price)}</span>}
         {!p.in_stock && <span style={{ fontSize: 12, color: MUTED, marginLeft: 8 }}>{tNL("Uitverkocht")}</span>}
       </span>
     </a>
@@ -58,16 +60,10 @@ function PostDialog({ post, embeds, root, go, onClose }) {
   const link = postLink(post);
   const closeRef = useRef(null);
   const [active, setActive] = useState(null);
-  const closeFn = useRef(onClose);
-  closeFn.current = onClose;
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKey = (e) => { if (e.key === 'Escape') closeFn.current(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  // Focus op Sluiten, Tab blijft in het venster, Escape sluit en de focus gaat terug naar de foto (WCAG 2.4.3).
+  const dialogRef = useDialog(true, onClose);
   return (
-    <div role="dialog" aria-modal="true" aria-label={post.alt || tNL("Klantfoto")} onClick={onClose}
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={post.alt || tNL("Klantfoto")} onClick={onClose}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.6)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--shop-bg, #fff)', color: 'var(--shop-ink, #111827)', maxWidth: 980, width: '100%', maxHeight: '92vh', overflow: 'auto',
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 0, position: 'relative' }}>

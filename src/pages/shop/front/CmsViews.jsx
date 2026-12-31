@@ -8,16 +8,16 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { tNL, tNLt } from '../../../i18n/tNL';
+import { aantalProducten } from './proKit';
 import { shopLocale } from './shopTexts'; // datums in de taal van de bezoeker
 import { SectionList } from './HomeSections';
 import { FollowBrandButton } from '../marketing/ShopMarketing';
 import { shopSlug } from '../checkout/ui';
-import { safeImg, rewriteInternalLinks, splitDuration, shortDuration } from './themeKit';
+import { safeImg, rewriteInternalLinks, splitDuration } from './themeKit';
+import { INK, SUB, LIJN, BG, ghost, kies, nieuw } from './vorm'; // knoppen en kleuren uit het thema
 
-const INK = 'var(--shop-text, #111)'; const SUB = 'var(--shop-muted, #6b7280)'; const LINE = 'var(--shop-border, #e5e7eb)'; const BG = 'var(--shop-surface, #fafafa)';
 const ACCENT = 'var(--shop-accent, #b91c1c)';
-const ghost = { background: 'var(--shop-bg, #fff)', color: INK, border: `1px solid ${LINE}`, borderRadius: 'var(--shop-radius, 0)', padding: '9px 14px', fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' };
-const wide = { maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto', padding: '0 16px' };
+const wide = { maxWidth: 'var(--shop-max, 1180px)', margin: '0 auto', padding: '0 var(--v-rand, 16px)' };
 const shopLang = () => { try { return window.localStorage.getItem('nimbi_language') || 'nl'; } catch { return 'nl'; } };
 const enc = encodeURIComponent;
 
@@ -98,7 +98,7 @@ export function CmsBlocks({ api, placement, brand = null, category = null, root,
       {blocks.map((b) => (
         <div key={b.identifier} style={{ marginBottom: 12 }}>
           {b.title && (heading
-            ? <h2 style={{ fontSize: 18, margin: '0 0 6px' }}>{b.title}</h2>
+            ? <h2 className={nieuw() ? "shop-kop2" : undefined} style={nieuw() ? undefined : { fontSize: 18, margin: '0 0 6px' }}>{b.title}</h2>
             : <div style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px' }}>{b.title}</div>)}
           <CmsHtml html={b.body_html} root={root} go={go} className="shop-cms-tight" />
         </div>
@@ -161,7 +161,7 @@ export function BrandTeaser({ api, brand, root, go, variant = 'link' }) {
   const to = pagePathOf(page);
   if (variant === 'header') {
     return (
-      <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', border: `1px solid ${LINE}`, background: BG, padding: 14, marginBottom: 16 }}>
+      <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', border: LIJN, background: BG, padding: 14, marginBottom: 16 }}>
         {logo && <img src={logo} alt={tNLt`Logo van ${name}`} style={{ height: 48, width: 'auto', maxWidth: 160, objectFit: 'contain' }} />}
         <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 17 }}>{page.title || name}</div>
@@ -180,39 +180,46 @@ export function BrandTeaser({ api, brand, root, go, variant = 'link' }) {
 }
 
 // ── Aftelklok ────────────────────────────────────────────────────────────────
-function useNow(active) {
+// WCAG 2.2.2: de klok toont dagen, uren en minuten en verandert dus hooguit één keer per minuut; geen seconden.
+// targets: tijdstippen (ms). Wordt wakker net na elke minuutgrens, en als een tijdstip bereikt is.
+function useNow(targets) {
   const [now, setNow] = useState(() => Date.now());
+  const key = targets.filter(Boolean).join('|');
   useEffect(() => {
-    if (!active) return undefined;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
+    if (!key) return undefined;
+    const ends = key.split('|').map(Number);
+    let t;
+    const tick = () => {
+      const cur = Date.now(); setNow(cur);
+      const left = ends.map((x) => x - cur).filter((x) => x > 0);
+      if (left.length) t = setTimeout(tick, Math.min(...left.map((x) => (x > 60000 ? (x % 60000) + 1000 : x))));
+    };
+    tick();
+    return () => clearTimeout(t);
+  }, [key]);
   return now;
 }
-/** Volledige tekst voor schermlezers: "2 dagen, 3 uur en 12 minuten". */
+/** Resterende tijd in woorden: "2 dagen, 3 uur en 12 minuten"; onder de minuut "minder dan 1 minuut". */
 export function durationText(seconds) {
-  const { d, h, m, s } = splitDuration(seconds);
+  const { d, h, m } = splitDuration(seconds);
   const parts = [];
   if (d) parts.push(d === 1 ? tNL("1 dag") : tNLt`${d} dagen`);
   if (h) parts.push(tNLt`${h} uur`);
   if (m) parts.push(m === 1 ? tNL("1 minuut") : tNLt`${m} minuten`);
-  if (!d && (s || !parts.length)) parts.push(s === 1 ? tNL("1 seconde") : tNLt`${s} seconden`);
+  if (!parts.length) return tNL("minder dan 1 minuut");
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${tNL("en")} ${parts[parts.length - 1]}` : parts[0];
 }
-/** Aftelklok: elke seconde, maar niet voorgelezen (aria-live off); de volledige tekst staat erbij voor schermlezers. */
+/** Resterende tijd van een actie. Wijzigt per minuut en wordt niet uit zichzelf voorgelezen (aria-live off). */
 function Countdown({ seconds, upcoming = false, compact = false }) {
-  const lead = upcoming ? tNL("Begint over") : tNL("Nog");
   return (
-    <div role="timer" aria-live="off" aria-atomic="true" style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', fontSize: compact ? 13 : 15 }}>
-      <span aria-hidden="true" style={{ color: SUB }}>{lead}</span>
-      <span aria-hidden="true" style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums', fontSize: compact ? 15 : 22, color: upcoming ? INK : ACCENT }}>{shortDuration(seconds)}</span>
-      <span className="shop-sr-only">{upcoming ? tNLt`Deze actie begint over ${durationText(seconds)}.` : tNLt`Deze actie loopt nog ${durationText(seconds)}.`}</span>
+    <div role="timer" aria-live="off" aria-atomic="true" style={{ display: 'inline-flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap', fontSize: compact ? 13 : 15 }}>
+      <span style={{ color: SUB }}>{upcoming ? tNL("Begint over") : tNL("Nog")}</span>{' '}
+      <span style={{ fontWeight: 700, fontSize: compact ? 15 : 20, color: upcoming ? INK : ACCENT }}>{durationText(seconds)}</span>
     </div>
   );
 }
 /**
- * Stand van een deal, per seconde bijgewerkt vanaf seconds_left / seconds_to_start (bij het laden omgezet naar een
+ * Stand van een deal, per minuut bijgewerkt vanaf seconds_left / seconds_to_start (bij het laden omgezet naar een
  * vast tijdstip op de klok van de bezoeker). { left, toStart, ended, upcoming }.
  */
 function useDealClock(deal) {
@@ -223,7 +230,7 @@ function useDealClock(deal) {
       start: deal && !deal.active && deal.seconds_to_start != null ? t + Number(deal.seconds_to_start) * 1000 : null,
     };
   }, [deal]);
-  const now = useNow(!!(marks.end || marks.start));
+  const now = useNow([marks.end, marks.start]);
   const left = marks.end ? Math.max(0, Math.ceil((marks.end - now) / 1000)) : null;
   const toStart = marks.start ? Math.max(0, Math.ceil((marks.start - now) / 1000)) : null;
   return { left, toStart, ended: !!deal && ((deal.active && left === 0) || (!deal.active && deal.seconds_to_start == null)), upcoming: !!deal && !deal.active && toStart != null && toStart > 0, started: toStart === 0 };
@@ -267,14 +274,14 @@ function DealPanel({ deal, hideBadge = false, onStarted, go, root }) {
   if (!deal) return null;
   if (clock.ended) {
     return (
-      <div role="status" style={{ border: `1px solid ${LINE}`, background: BG, padding: 16, margin: '0 0 20px' }}>
+      <div role="status" style={{ border: LIJN, background: BG, padding: 16, margin: '0 0 20px' }}>
         <div style={{ fontWeight: 700, fontSize: 17 }}>{tNL("Deze actie is afgelopen")}</div>
         <div style={{ marginTop: 8 }}><PathLink to="/deals" root={root} go={go} style={{ color: INK, fontSize: 14 }}>{tNL("Bekijk de lopende aanbiedingen")}</PathLink></div>
       </div>
     );
   }
   return (
-    <div style={{ border: `1px solid ${LINE}`, background: BG, padding: 16, margin: '0 0 20px' }}>
+    <div style={{ border: LIJN, background: BG, padding: 16, margin: '0 0 20px' }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         {!hideBadge && <Badge text={deal.badge} />}
         {deal.countdown && clock.left != null && <Countdown seconds={clock.left} />}
@@ -319,10 +326,10 @@ export function PageProducts({ api, pageSlug, title, go, ProductGrid, sortable =
     <section aria-labelledby="cms-products-title" style={{ marginTop: 28 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 14 }}>
         <h2 id="cms-products-title" style={{ fontSize: 22, margin: 0, flex: 1 }}>{title}</h2>
-        {loaded && <span style={{ color: SUB, fontSize: 14 }}>{tNLt`${total} producten`}</span>}
+        {loaded && <span style={{ color: SUB, fontSize: 14 }}>{nieuw() ? aantalProducten(total) : tNLt`${total} producten`}</span>}
         {sortable && total > 1 && (
           <select value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); setLoaded(false); }} aria-label={tNL("Sorteren")}
-            style={{ border: `1px solid ${LINE}`, padding: '8px 10px', fontSize: 14, background: 'var(--shop-bg, #fff)', color: INK }}>
+            style={{ border: LIJN, padding: '8px 10px', fontSize: 14, background: 'var(--shop-bg, #fff)', color: INK }}>
             {SORTS().map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         )}
@@ -372,7 +379,7 @@ export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, Prod
     if (err.status === 404 && kind === 'deal') {
       return (
         <div role="status">
-          <h1 style={{ fontSize: 24, marginTop: 0 }}>{tNL("Deze actie is afgelopen")}</h1>
+          <h1 className={nieuw() ? "shop-kop" : undefined} style={nieuw() ? undefined : { fontSize: 24, marginTop: 0 }}>{tNL("Deze actie is afgelopen")}</h1>
           <p style={{ color: SUB }}>{tNL("Deze aanbieding loopt niet meer of bestaat niet.")}</p>
           <PathLink to="/deals" root={root} go={go} className="shop-btn">{tNL("Bekijk de lopende aanbiedingen")}</PathLink>
         </div>
@@ -397,8 +404,8 @@ export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, Prod
           <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
             {logo && <img src={logo} alt={tNLt`Logo van ${p.brand || p.title}`} style={{ height: 64, width: 'auto', maxWidth: 200, objectFit: 'contain' }} />}
             <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-              <h1 style={{ fontSize: 28, margin: 0 }}>{p.title}</h1>
-              {p.excerpt && <p style={{ color: SUB, margin: '6px 0 0', fontSize: 16 }}>{p.excerpt}</p>}
+              <h1 className={nieuw() ? "shop-kop" : undefined} style={kies({ fontSize: 28, margin: 0 }, { margin: 0 })}>{p.title}</h1>
+              {p.excerpt && <p className={nieuw() ? "shop-intro" : undefined} style={kies({ color: SUB, margin: '6px 0 0', fontSize: 16 }, { margin: '10px 0 0' })}>{p.excerpt}</p>}
               {p.brand && <FollowBrandButton api={api} slug={shopSlug()} brand={p.brand} token={token} />}
             </div>
           </div>
@@ -407,7 +414,7 @@ export function CmsPageView({ api, go, root, kind = 'page', pageSlug, wcfg, Prod
         <header style={{ ...text, marginBottom: 12 }}>
           {img && <img src={img} alt="" style={{ width: '100%', maxHeight: 360, objectFit: 'cover', marginBottom: 16, display: 'block' }} />}
           {p.kind === 'deal' && p.deal?.badge && <div style={{ marginBottom: 8 }}><Badge text={p.deal.badge} /></div>}
-          <h1 style={{ fontSize: 28, marginTop: 0, marginBottom: 8 }}>{p.title}</h1>
+          <h1 className={nieuw() ? "shop-kop" : undefined} style={nieuw() ? undefined : { fontSize: 28, marginTop: 0, marginBottom: 8 }}>{p.title}</h1>
           {p.kind === 'blog' && p.published_at && <div style={{ color: SUB, fontSize: 14, marginBottom: 12 }}>{dateNL(p.published_at)}</div>}
           {(p.kind === 'landing' || p.kind === 'deal') && p.excerpt && <p style={{ color: SUB, fontSize: 17, margin: '0 0 12px', lineHeight: 1.5 }}>{p.excerpt}</p>}
         </header>
@@ -434,7 +441,7 @@ function DealCard({ page, root, go, level = 2 }) {
   const H = level === 3 ? 'h3' : 'h2';
   const to = pagePathOf(page);
   return (
-    <PathLink to={to} root={root} go={go} style={{ display: 'flex', flexDirection: 'column', border: `1px solid ${LINE}`, color: INK, textDecoration: 'none', background: 'var(--shop-bg, #fff)' }}>
+    <PathLink to={to} root={root} go={go} style={{ display: 'flex', flexDirection: 'column', border: LIJN, color: INK, textDecoration: 'none', background: 'var(--shop-bg, #fff)' }}>
       <div style={{ position: 'relative', aspectRatio: '16 / 9', background: BG }}>
         {img && <img src={img} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
         {page.deal?.badge && <div style={{ position: 'absolute', top: 10, left: 10 }}><Badge text={page.deal.badge} /></div>}
@@ -466,7 +473,7 @@ export function DealsOverview({ api, go, root }) {
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 18 };
   return (
     <div>
-      <h1 style={{ fontSize: 28, marginTop: 0 }}>{tNL("Aanbiedingen")}</h1>
+      <h1 className={nieuw() ? "shop-kop" : undefined} style={nieuw() ? undefined : { fontSize: 28, marginTop: 0 }}>{tNL("Aanbiedingen")}</h1>
       {err && <div role="alert" style={{ background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', padding: '10px 12px', margin: '12px 0', fontSize: 14 }}>{err}</div>}
       {!list && !err && <div style={{ color: SUB }}>{tNL("Laden…")}</div>}
       {list && running.length === 0 && (
@@ -478,7 +485,7 @@ export function DealsOverview({ api, go, root }) {
       {running.length > 0 && <div style={grid}>{running.map((d) => <DealCard key={d.slug} page={d} root={root} go={go} />)}</div>}
       {upcoming.length > 0 && (
         <section aria-labelledby="deals-soon" style={{ marginTop: 36 }}>
-          <h2 id="deals-soon" style={{ fontSize: 22 }}>{tNL("Binnenkort")}</h2>
+          <h2 id="deals-soon" className={nieuw() ? "shop-kop2" : undefined} style={nieuw() ? undefined : { fontSize: 22 }}>{tNL("Binnenkort")}</h2>
           <div style={grid}>{upcoming.map((d) => <DealCard key={d.slug} page={d} root={root} go={go} level={3} />)}</div>
         </section>
       )}

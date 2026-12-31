@@ -5,8 +5,10 @@
 // beelden alleen https of /api/files (safeImg). Opmaak: front/proCss.js.
 
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
+import { useAangeraakt } from './aangeraakt';
 import { tNL, tNLt } from '../../../i18n/tNL';
 import { ThemeLink } from './ShopChrome';
+import { EditDeel } from './EditorBrug';
 import { safeImg, linkHref, nodeSlug } from './themeKit';
 import { useSourceProducts, sourceLink, useTopBrands, useTopCategories, useBrandPages, brandLink, useAutoImage, useLoad } from './storeData';
 import { ShopLook, spotlightHighlights, stockState, stockLabel, cardBadges, fmtCount, productImg } from './proKit';
@@ -15,6 +17,7 @@ import { productPath } from '../productPath';
 import { withSeasonUsp } from '../levering';
 import { useShopMarketing, InterestChoice } from '../marketing/ShopMarketing';
 import { shopSlug } from '../checkout/ui';
+import { kies, nieuw } from './vorm'; // vorige of nieuwe vorm van de winkel
 
 const enc = encodeURIComponent;
 const lastPart = (path) => String(path || '').split('>').map((x) => x.trim()).filter(Boolean).pop() || '';
@@ -56,22 +59,25 @@ export function Spotlight({ api, s, root, go }) {
   const [moved, setMoved] = useState(false);
   const [hold, setHold] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [paused, setPaused] = useState(false); // pauzeknop (WCAG 2.2.2): blijft stilstaan tot de bezoeker weer op afspelen drukt
   const reduced = useReducedMotion();
   const id = useId();
   const touch = useRef(null);
-  const auto = s.autoplay !== false && n > 1 && !hold && !hidden && !reduced;
+  const canPlay = s.autoplay !== false && n > 1 && !reduced;
+  const auto = canPlay && !hold && !hidden && !paused;
+  const aangeraakt = useAangeraakt();
   useEffect(() => {
-    if (!auto) return undefined;
+    if (!auto || !aangeraakt) return undefined;
     const t = setInterval(() => { setMoved(true); setIdx((i) => (i + 1) % n); }, 7000);
     return () => clearInterval(t);
-  }, [auto, n]);
+  }, [auto, aangeraakt, n]);
   useEffect(() => {
     const on = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', on);
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
   if (ready && !n) return null;
-  if (!n) return <div className="shop-pro-spot" aria-hidden="true" />; // plek vasthouden tijdens het laden (geen verspringen)
+  if (!n) return <div className="shop-pro-spot" aria-hidden="true"><div className="shop-pro-spot-media" /><div className="shop-pro-spot-info shop-pro-spot-wacht" /></div>; // plek vasthouden tijdens het laden (geen verspringen)
   const i = idx % n;
   const p = products[i];
   const step = (d) => { setMoved(true); setIdx((x) => (x + d + n) % n); };
@@ -80,6 +86,7 @@ export function Spotlight({ api, s, root, go }) {
   const st = stockState(p);
   const badges = [...(s.badge ? [{ kind: 'own', label: s.badge }] : []), ...cardBadges(p).filter((b) => b.kind === 'sale')].slice(0, 2);
   const more = s.link && linkHref(s.link) ? s.link : sourceLink(s.source);
+  const punten = spotlightHighlights(p, s.highlights);
   const onTouchStart = (e) => { const t = e.touches[0]; touch.current = { x: t.clientX, at: Date.now() }; setHold(true); };
   const onTouchEnd = (e) => {
     const start = touch.current; touch.current = null;
@@ -95,6 +102,9 @@ export function Spotlight({ api, s, root, go }) {
         {n > 1 && <>
           <button type="button" className="shop-pro-round shop-pro-round--glass shop-pro-spot-prev" aria-controls={`${id}-slide`} aria-label={tNL("Vorig product")} onClick={() => step(-1)}><ProIcon name="left" /></button>
           <button type="button" className="shop-pro-round shop-pro-round--glass shop-pro-spot-next" aria-controls={`${id}-slide`} aria-label={tNL("Volgend product")} onClick={() => step(1)}><ProIcon name="right" /></button>
+          {canPlay && <button type="button" className="shop-pro-round shop-pro-round--glass shop-pro-spot-pause" aria-label={paused ? tNL("Afspelen") : tNL("Pauzeren")} onClick={() => setPaused((x) => !x)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">{paused ? <path d="M7 4.5v15l12-7.5z" /> : <><rect x="6" y="4.5" width="4" height="15" /><rect x="14" y="4.5" width="4" height="15" /></>}</svg>
+          </button>}
           <div className="shop-pro-spot-dots">
             {products.map((x, k) => <button key={x.ref} type="button" aria-label={tNLt`Product ${k + 1} van ${n}`} aria-current={k === i ? 'true' : undefined} onClick={() => { setMoved(true); setIdx(k); }} />)}
           </div>
@@ -102,11 +112,11 @@ export function Spotlight({ api, s, root, go }) {
       </div>
       <div id={`${id}-slide`} className="shop-pro-spot-info" role="group" aria-roledescription={tNL("dia")} aria-label={tNLt`${i + 1} van ${n}`} aria-live={auto ? 'off' : 'polite'}>
         <div key={p.ref} className={`${fade}shop-pro-spot-body`}>
-          <p className="shop-pro-eyebrow">{[p.brand, lastPart(p.category)].filter(Boolean).join(' · ')}</p>
+          <p className={kies("shop-pro-eyebrow", "shop-pro-eyebrow shop-pro-tweetal")}>{(nieuw() ? [p.brand, lastPart(p.category)].filter(Boolean).map((x) => <span key={x}>{x}</span>) : [p.brand, lastPart(p.category)].filter(Boolean).join(' · '))}</p>
           <h2 className="shop-pro-display shop-pro-spot-title"><ProductLink p={p} root={root} go={go}>{p.title}</ProductLink></h2>
-          <ul className="shop-pro-checks">
+          {nieuw() ? punten.length > 0 && <ul className="shop-pro-checks">{punten.map((h) => <li key={h}><ProIcon name="check" size={16} />{h}</li>)}</ul> : <ul className="shop-pro-checks">
             {spotlightHighlights(p, s.highlights).map((h) => <li key={h}><ProIcon name="check" size={16} />{h}</li>)}
-          </ul>
+          </ul>}
           <div className="shop-pro-spot-price">
             <div className="shop-pro-pricerow">
               {Number(p.price_max) > Number(p.price) + 0.004 && <span className="shop-pro-eyebrow" style={{ letterSpacing: '.08em' }}>{tNL("vanaf")}</span>}
@@ -217,7 +227,7 @@ export function Faq({ s, root, go }) {
             <div key={`${k}-${it.question}`} className="shop-pro-faq-item">
               <h3>
                 <button type="button" id={`${id}-q${k}`} className="shop-pro-faq-q" aria-expanded={on} aria-controls={`${id}-a${k}`} onClick={() => setOpen(on ? null : k)}>
-                  <span>{it.question}</span><span className="shop-pro-faq-tag" aria-hidden="true">{on ? tNL("Sluit") : tNL("Lees")}</span>
+                  <span>{it.question}</span><span className="shop-pro-faq-tag" aria-hidden="true"><span className="shop-pro-faq-tag-text">{on ? tNL("Sluit") : tNL("Lees")}</span></span>
                 </button>
               </h3>
               <div id={`${id}-a${k}`} role="region" aria-labelledby={`${id}-q${k}`} className="shop-pro-faq-a shop-pro-fade" hidden={!on}>{it.answer}</div>
@@ -290,8 +300,8 @@ function AsideBlock({ sec, api, root, go }) {
 export function ProHeroRow({ row, api, root, go }) {
   return (
     <div className="shop-pro-hero">
-      <Spotlight api={api} s={row.main.settings || {}} root={root} go={go} />
-      <div className="shop-pro-hero-aside">{row.aside.map((sec, k) => <AsideBlock key={sec.id || k} sec={sec} api={api} root={root} go={go} />)}</div>
+      <EditDeel id={row.main.id}><Spotlight api={api} s={row.main.settings || {}} root={root} go={go} /></EditDeel>
+      <div className="shop-pro-hero-aside">{row.aside.map((sec, k) => <EditDeel key={sec.id || k} id={sec.id}><AsideBlock sec={sec} api={api} root={root} go={go} /></EditDeel>)}</div>
     </div>
   );
 }

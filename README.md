@@ -7,7 +7,8 @@ Storefront API of a shop:
 - REST: `/api/store/<slug>/...`
 - GraphQL: `POST /api/store/<slug>/graphql`
 
-plus `/api/files/...` (uploaded images) and `/api/fonts/...` (theme fonts). It needs no API key:
+plus `/api/files/...`, `/api/beeld/...` and `/api/winkelfoto/...` (images, original and resized) and
+`/api/fonts/...` (theme fonts). It needs no API key:
 the Storefront API is public, and a logged-in customer is identified by a bearer token.
 
 ## Quick start
@@ -33,7 +34,7 @@ Set these in `.env` (or as environment variables when building).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `NIMBI_API_URL` | `https://dev.nimbi.world` | API host. `npm run dev` and `npm run preview` forward `/api/store`, `/api/files` and `/api/fonts` to it. Not included in the build. |
+| `NIMBI_API_URL` | `https://dev.nimbi.world` | API host. `npm run dev` and `npm run preview` forward `/api/store`, `/api/files`, `/api/beeld`, `/api/winkelfoto` and `/api/fonts` to it. Not included in the build. |
 | `VITE_SHOP_SLUG` | `nimbi-mode` | The shop: `<slug>` in `/api/store/<slug>/...`. Baked into the build. |
 | `VITE_BASE_PATH` | *(empty)* | Path the shop is served under, e.g. `/shop`. Empty = site root. Baked into the build. |
 
@@ -55,6 +56,8 @@ server {
 
   location ^~ /api/store/ { proxy_pass https://dev.nimbi.world; proxy_set_header Host dev.nimbi.world; proxy_ssl_server_name on; proxy_set_header X-Forwarded-For $remote_addr; }
   location ^~ /api/files/ { proxy_pass https://dev.nimbi.world; proxy_set_header Host dev.nimbi.world; proxy_ssl_server_name on; }
+  location ^~ /api/beeld/ { proxy_pass https://dev.nimbi.world; proxy_set_header Host dev.nimbi.world; proxy_ssl_server_name on; }
+  location ^~ /api/winkelfoto/ { proxy_pass https://dev.nimbi.world; proxy_set_header Host dev.nimbi.world; proxy_ssl_server_name on; }
   location ^~ /api/fonts/ { proxy_pass https://dev.nimbi.world; proxy_set_header Host dev.nimbi.world; proxy_ssl_server_name on; }
 
   # Single-page app: every other path serves index.html.
@@ -77,6 +80,23 @@ The look follows the shop's theme in Nimbi; the same build serves every style:
   campaign blocks, product carousels and a blog.
 - **High-end** (`card_style`, `header`, `product_page`, `footer = pro`, `category_header = hero`): serif headings,
   rounded product cards, a featured-product carousel, a dark category header and an FAQ block.
+
+### Templates per trade
+
+Eight styles for one trade are separate repositories, each a complete app with that style added:
+
+| Trade | Repository |
+| --- | --- |
+| Electronics | [Webshop-Electronics](https://github.com/Nimbi-Operations/Webshop-Electronics) |
+| Home and furniture | [Webshop-Home](https://github.com/Nimbi-Operations/Webshop-Home) |
+| Beauty and care | [Webshop-Beauty](https://github.com/Nimbi-Operations/Webshop-Beauty) |
+| Bikes and sports | [Webshop-Bikes-Sports](https://github.com/Nimbi-Operations/Webshop-Bikes-Sports) |
+| Toys and baby | [Webshop-Toys](https://github.com/Nimbi-Operations/Webshop-Toys) |
+| DIY and garden | [Webshop-DIY-Garden](https://github.com/Nimbi-Operations/Webshop-DIY-Garden) |
+| Food and delicatessen | [Webshop-Food](https://github.com/Nimbi-Operations/Webshop-Food) |
+| Pets | [Webshop-Pets](https://github.com/Nimbi-Operations/Webshop-Pets) |
+
+A layout part set to a style that is not in this repository shows the standard layout.
 
 Product photos are always shown whole (`object-fit: contain`) in a fixed 4:5 box, so every product appears at the
 same size whatever the source image looks like.

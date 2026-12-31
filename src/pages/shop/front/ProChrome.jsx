@@ -12,20 +12,22 @@ import { returnCheckText } from '../levering';
 // ── Aankondiging ─────────────────────────────────────────────────────────────
 /**
  * Alle berichten (tekst + extra berichten) als lopende band; één bericht staat stil in het midden. De band pauzeert bij
- * aanwijzen/focus en staat stil bij "minder beweging" (dan alleen de eerste reeks). Kopieën zijn aria-hidden.
+ * aanwijzen/focus, met de pauzeknop (WCAG 2.2.2) en staat stil bij "minder beweging" (dan alleen de eerste reeks).
+ * Kopieën zijn aria-hidden.
  */
 export function ProAnnouncement({ an, root, go, Link, onHide = null }) {
+  const [paused, setPaused] = React.useState(false);
   const msgs = [{ text: an.text, link: an.link }, ...(an.more || [])].filter((m) => m?.text);
   if (!msgs.length) return null;
   const item = (m, k, hidden) => (
     <span key={k} className="shop-pro-ann-item" aria-hidden={hidden ? 'true' : undefined}>
-      {m.link && linkHref(m.link) && !hidden ? <Link link={m.link} root={root} go={go}>{m.text}</Link> : m.text}
+      {m.link && linkHref(m.link) && !hidden ? <Link link={m.link} root={root} go={go} className="shop-tap">{m.text}</Link> : m.text}
     </span>
   );
   const style = { background: an.background, color: an.color };
   const close = onHide && (
     <button type="button" onClick={onHide} aria-label={tNL("Aankondiging sluiten")}
-      style={{ position: 'absolute', right: 0, top: 0, bottom: 0, padding: '0 12px', background: an.background, border: 0, color: an.color, fontSize: 16, cursor: 'pointer', lineHeight: 1 }}>×</button>
+      style={{ position: 'absolute', right: 0, top: 0, bottom: 0, minWidth: 44, padding: '0 12px', background: an.background, border: 0, color: an.color, fontSize: 16, cursor: 'pointer', lineHeight: 1 }}>×</button>
   );
   if (msgs.length === 1) {
     return <div role="region" aria-label={tNL("Aankondiging")} className="shop-pro-ann shop-pro-ann--static" style={style}>{item(msgs[0], 0, false)}{close}</div>;
@@ -33,12 +35,19 @@ export function ProAnnouncement({ an, root, go, Link, onHide = null }) {
   // Genoeg herhalingen om ook een breed scherm te vullen; de tweede helft is een kopie voor de naadloze lus.
   const reps = Math.max(1, Math.ceil(6 / msgs.length));
   const group = Array.from({ length: reps }, () => msgs).flat();
+  const pause = (
+    <button type="button" className="shop-pro-ann-pause" onClick={() => setPaused((x) => !x)} aria-label={paused ? tNL("Afspelen") : tNL("Pauzeren")}
+      style={{ position: 'absolute', left: 0, top: 0, bottom: 0, minWidth: 32, padding: '0 10px', background: an.background, border: 0, color: an.color, cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">{paused ? <path d="M7 4.5v15l12-7.5z" /> : <><rect x="6" y="4.5" width="4" height="15" /><rect x="14" y="4.5" width="4" height="15" /></>}</svg>
+    </button>
+  );
   return (
-    <div role="region" aria-label={tNL("Aankondiging")} className="shop-pro-ann" style={style}>
+    <div role="region" aria-label={tNL("Aankondiging")} className={`shop-pro-ann${paused ? ' shop-pro-ann--paused' : ''}`} style={style}>
       <div className="shop-pro-ann-track" style={{ '--pro-dur': `${group.length * 7}s` }}>
         <div className="shop-pro-ann-group">{group.map((m, k) => item(m, k, k >= msgs.length))}</div>
         <div className="shop-pro-ann-group" aria-hidden="true">{group.map((m, k) => item(m, k, true))}</div>
       </div>
+      {pause}
       {close}
     </div>
   );

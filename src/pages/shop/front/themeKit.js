@@ -4,7 +4,10 @@
 
 import { proCss, proRefineCss } from './proCss';
 import { BASE_PATH } from '../../../config.js';
+import { vormCss } from './vormCss';
+import { nieuweVorm } from './vorm'; // nieuwe of vorige vorm van de winkel
 import { shopLanguageCode } from './shopTexts';
+import { gebruiktStijl, stijl } from './stijlen'; // stijlen per branche, los geladen
 
 export const DEFAULT_THEME = {
   brand: { logo: null, logo_alt: null, logo_height: 36, favicon: null, show_name: true },
@@ -30,10 +33,25 @@ export const FONT_STACKS = {
   opensans: "'Open Sans', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif",
   cormorant: "'Cormorant Garamond', Garamond, 'Times New Roman', Georgia, serif", fraunces: "'Fraunces', Georgia, serif",
   instrumentsans: "'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif",
+  bricolage: "'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif", hanken: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif",
+  newsreader: "'Newsreader Variable', 'Newsreader', Georgia, 'Times New Roman', serif",
+  hankengrotesk: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif",
+  gloock: "'Gloock', Georgia, serif",
 };
 // Zelf gehoste letters (public/fonts, SIL OFL, licentie per map): geen proxy, geen verzoek naar Google.
-const LOCAL_FONT = Object.fromEntries(Object.entries({ opensans: 'open-sans/open-sans.css', archivo: 'archivo/archivo.css', cormorant: 'cormorant-garamond/cormorant-garamond.css',
-  fraunces: 'fraunces/fraunces.css', instrumentsans: 'instrument-sans/instrument-sans.css' }).map(([k, v]) => [k, `${BASE_PATH}/fonts/${v}`]));
+const LOCAL_FONT = Object.fromEntries(Object.entries({
+  opensans: 'open-sans/open-sans.css',
+  archivo: 'archivo/archivo.css',
+  cormorant: 'cormorant-garamond/cormorant-garamond.css',
+  fraunces: 'fraunces/fraunces.css',
+  instrumentsans: 'instrument-sans/instrument-sans.css',
+  bricolage: 'bricolage-grotesque/bricolage-grotesque.css',
+  hanken: 'hanken-grotesk/hanken-grotesk.css',
+  hankengrotesk: 'hanken-grotesk/hanken-grotesk.css',
+  newsreader: 'newsreader/newsreader.css',
+  gloock: 'gloock/gloock.css',
+  tenorsans: 'tenor-sans/tenor-sans.css',
+}).map(([k, v]) => [k, `${BASE_PATH}/fonts/${v}`]));
 const FONT_FAMILY = { inter: 'Inter:wght@400;600;700', montserrat: 'Montserrat:wght@400;600;700', dmsans: 'DM+Sans:wght@400;600;700',
   lora: 'Lora:wght@400;600;700', playfair: 'Playfair+Display:wght@400;600;700', nunito: 'Nunito:wght@400;600;700' };
 export function fontCss(t = {}) {
@@ -45,6 +63,8 @@ export function fontCssList(t = {}) {
   const proxy = fontCss(t);
   return [...(proxy ? [proxy] : []), ...new Set([t.heading, t.body].map((k) => LOCAL_FONT[k]).filter(Boolean))];
 }
+
+Object.assign(FONT_STACKS, { tenorsans: "'Tenor Sans', 'Gill Sans', 'Helvetica Neue', Arial, sans-serif", hanken: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" });
 
 const HEX = /^#[0-9a-f]{6}$/i;
 /** Gebruikt het thema iets van de stijl High-end (kop, kaart, productpagina, categoriekop of footer)? */
@@ -126,12 +146,6 @@ export function splitDuration(seconds) {
   const t = Math.max(0, Math.floor(Number(seconds) || 0));
   return { d: Math.floor(t / 86400), h: Math.floor((t % 86400) / 3600), m: Math.floor((t % 3600) / 60), s: t % 60 };
 }
-/** Korte weergave van de aftelklok: "2d 03:12:45" of "03:12:45". */
-export function shortDuration(seconds) {
-  const { d, h, m, s } = splitDuration(seconds);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d ? `${d}d ` : ''}${p(h)}:${p(m)}:${p(s)}`;
-}
 
 export function announcementActive(an, now = Date.now()) {
   if (!an?.enabled || !an.text) return false;
@@ -139,6 +153,9 @@ export function announcementActive(an, now = Date.now()) {
   if (an.ends_at && new Date(an.ends_at).getTime() <= now) return false;
   return true;
 }
+
+/** CSS van een branchestijl als het thema die gebruikt; de winkel wacht tot de stijl geladen is. */
+const stijlCss = (key, scope, layout) => (gebruiktStijl(layout, key) ? stijl(key)?.css(scope, layout) || '' : '');
 
 /** CSS-variabelen en basisregels van het thema (alleen hexkleuren en getallen: niets uit vrije tekst). */
 export function themeCss(theme, scope = '.nimbi-shop') {
@@ -148,6 +165,7 @@ export function themeCss(theme, scope = '.nimbi-shop') {
   const size = Math.max(14, Math.min(20, Number(t.typography.base_size) || 16));
   const body = FONT_STACKS[t.typography.body] || FONT_STACKS.system;
   const heading = FONT_STACKS[t.typography.heading] || body;
+  const nieuw = nieuweVorm(t.layout);
   const cols = [3, 4, 5, 6].includes(Number(t.layout.product_columns)) ? Number(t.layout.product_columns) : 0;
   return `${scope}{--shop-primary:${c.primary};--shop-button-text:${c.button_text};--shop-accent:${c.accent};--shop-text:${c.text};--shop-muted:${c.muted};`
     + `--shop-bg:${c.background};--shop-surface:${c.surface};--shop-border:${c.border};--shop-sale:${c.sale};--shop-radius:${r}px;--shop-font-body:${body};--shop-font-heading:${heading};`
@@ -155,14 +173,18 @@ export function themeCss(theme, scope = '.nimbi-shop') {
     // Vast aantal productkolommen (warenhuis: 5); tablet 3, telefoon 2. Zonder: ProductGrid vult zelf (auto-fill).
     + `${cols ? `--shop-grid:repeat(${cols},minmax(0,1fr));--shop-cols:${cols};` : '--shop-cols:5;'}}`
     + (cols ? `@media (max-width:1000px){${scope}{--shop-grid:repeat(${Math.min(cols, 3)},minmax(0,1fr));--shop-cols:3}}@media (max-width:640px){${scope}{--shop-grid:repeat(2,minmax(0,1fr));--shop-cols:2}}` : '')
+    // Browsers geven knoppen en velden een eigen letter (Arial); hier die van de winkel. Vóór de stijlen: die mogen afwijken.
+    + `${scope} :is(button,input,select,textarea){font-family:inherit}${scope} ::placeholder{color:var(--shop-muted);opacity:1}`
     + `${scope} h1,${scope} h2,${scope} h3{font-family:var(--shop-font-heading);}`
     // Sectiekoppen (homepage, footer): in hoofdletters met wat letterafstand als het thema dat zegt.
     + `${scope} .shop-title{font-family:var(--shop-font-heading);font-weight:700;${t.typography.heading_uppercase ? 'text-transform:uppercase;letter-spacing:.06em;' : ''}}`
-    + storeCss(scope)
-    + proCss(scope) + (usesPro(t.layout) ? proRefineCss(scope) : '')
+    + (nieuw ? vormCss(scope, t.layout) : '') + storeCss(scope, nieuw)
+    + proCss(scope, nieuw) + (usesPro(t.layout) ? proRefineCss(scope, nieuw) : '')
+    + [].map((k) => stijlCss(k, scope, t.layout)).join('')
     + `${scope} a:focus-visible,${scope} button:focus-visible,${scope} input:focus-visible,${scope} select:focus-visible{outline:2px solid var(--shop-accent);outline-offset:2px;}`
+    + `@media (pointer:coarse){${scope} .shop-donker-knop{min-width:44px;min-height:44px}}`
     + `${scope} .shop-btn{background:${t.buttons.style === 'outline' ? 'transparent' : 'var(--shop-primary)'};color:${t.buttons.style === 'outline' ? 'var(--shop-primary)' : 'var(--shop-button-text)'};`
-    + `border:1px solid var(--shop-primary);border-radius:var(--shop-radius);padding:11px 20px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;`
+    + `border:1px solid var(--shop-primary);border-radius:var(--shop-radius);padding:11px 20px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;`
     + `${t.buttons.uppercase ? 'text-transform:uppercase;letter-spacing:.04em;' : ''}}`
     // Het menu opent en sluit via ShopHeader (data-open): nooit ook via :hover/:focus-within, anders staan er twee panelen open.
     + `${scope} .shop-mega{display:none}${scope} .shop-mega[data-open="1"]{display:block}`
@@ -175,14 +197,53 @@ export function themeCss(theme, scope = '.nimbi-shop') {
     + `${scope} .shop-cms-inline{display:inline}${scope} .shop-cms-inline p{display:inline;margin:0}${scope} .shop-cms-inline a{color:inherit;text-decoration:underline}`
     + `${scope} .shop-cms-tight>:first-child{margin-top:0}${scope} .shop-cms-tight>:last-child{margin-bottom:0}`
     + `${scope} .shop-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}`
+    + winkelwagenCss(scope, nieuw) + lijstbalkCss(scope, nieuw)
     + `@media (prefers-reduced-motion:reduce){${scope} *{scroll-behavior:auto!important;transition:none!important}}`;
+}
+
+/** Regels in de winkelwagen: foto, naam, aantal en prijs; op een telefoon aantal en prijs onder de naam. */
+function winkelwagenCss(s, nieuw) {
+  return (nieuw ? `${s} .shop-mandregel{display:grid;grid-template-columns:var(--v-mand) minmax(0,1fr) auto 92px 44px;gap:4px clamp(14px,2vw,26px);align-items:center;padding:clamp(16px,1.8vw,24px) 0;border-bottom:var(--v-lijn)}`
+      + `${s} .shop-mandregels{border-top:var(--v-lijn);margin:20px 0 0}${s} .shop-mandnoot{margin-top:4px;font-size:14px;line-height:1.45;color:var(--shop-muted)}`
+      + `${s} .shop-mandfoto{display:block;width:var(--v-mand);aspect-ratio:var(--v-mand-verh);background:var(--v-foto);border-radius:min(var(--v-foto-hoek),14px);overflow:hidden}`
+      + `${s} .shop-mandfoto img{display:block;width:100%;height:100%;box-sizing:border-box;padding:var(--v-foto-lucht);object-fit:var(--v-foto-pas);mix-blend-mode:var(--v-foto-meng)}`
+      + `${s} .shop-mandfoto--klein{flex:none;width:56px}${s} .shop-bon .shop-mandfoto{background:#fff}`
+      + `${s} .shop-mandnaam{color:inherit;text-decoration:none;font-size:clamp(16px,1.2vw,18px);font-weight:var(--v-kaart-dik);line-height:1.35;overflow-wrap:break-word}${s} .shop-mandnaam:hover{text-decoration:underline;text-underline-offset:3px}`
+      + `${s} .shop-mandprijs{text-align:right;white-space:nowrap;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}`
+      + `${s} .shop-mandweg{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;background:none;border:0;color:var(--shop-muted);cursor:pointer}${s} .shop-mandweg:hover{color:var(--shop-text)}`
+      + `@media (max-width:640px){${s}{--v-mand:88px}${s} .shop-mandregel{grid-template-columns:var(--v-mand) minmax(0,1fr) 44px;grid-template-areas:"foto naam weg" "foto aantal prijs";gap:10px 14px}`
+      + `${s} .shop-mandregel>.shop-mandfoto{grid-area:foto;align-self:start}${s} .shop-mandregel>.shop-mandtekst{grid-area:naam;align-self:start}${s} .shop-mandregel>.shop-mandweg{grid-area:weg;align-self:start;margin-top:-10px}` : `${s} .shop-mandregel{display:grid;grid-template-columns:72px minmax(0,1fr) auto 92px 44px;gap:4px 14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--shop-border)}`
+      + `${s} .shop-mandfoto{display:block;width:72px;height:72px;background:var(--shop-surface);border-radius:min(var(--shop-radius),10px);overflow:hidden}`
+      + `${s} .shop-mandfoto img{display:block;width:100%;height:100%;object-fit:contain}`
+      + `${s} .shop-mandfoto--klein{flex:none;width:48px;height:48px}`
+      + `${s} .shop-mandnaam{color:inherit;text-decoration:none;overflow-wrap:break-word}${s} .shop-mandnaam:hover{text-decoration:underline;text-underline-offset:3px}`
+      + `${s} .shop-mandprijs{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}`
+      + `${s} .shop-mandweg{width:44px;height:44px;padding:0;background:none;border:0;color:var(--shop-muted);font-size:20px;line-height:1;cursor:pointer}${s} .shop-mandweg:hover{color:var(--shop-text)}`
+      + `@media (max-width:640px){${s} .shop-mandregel{grid-template-columns:72px minmax(0,1fr) 44px;grid-template-areas:"foto naam weg" "foto aantal prijs";gap:10px 12px}`
+      + `${s} .shop-mandregel>.shop-mandfoto{grid-area:foto;align-self:start}${s} .shop-mandregel>.shop-mandtekst{grid-area:naam}${s} .shop-mandregel>.shop-mandweg{grid-area:weg;align-self:start;margin-top:-10px}`)
+      + `${s} .shop-mandregel>.shop-mandaantal{grid-area:aantal;justify-self:start}${s} .shop-mandregel>.shop-mandprijs{grid-area:prijs;justify-self:end}}`
+    // Weinig op de pagina (lege winkelwagen, niets gevonden): geen heel scherm leegte boven de footer.
+    + `${s} main:has(.shop-leeg){min-height:45vh!important}`
+    // Tijdens het laden van winkelwagen en vergelijken: grijze vlakken op de plek van de inhoud, en de footer uit beeld.
+    + `${s} main:has(.shop-wacht){min-height:100vh}${s} .shop-wachtvlak{display:block;background:var(--shop-surface);border-radius:min(var(--shop-radius),10px)}`;
+}
+
+/** Overzicht op een telefoon: Filters en sorteren op een regel, de sorteerknoppen schuiven; aantal en uitleg eronder. */
+function lijstbalkCss(s, nieuw) {
+  return `@media (max-width:800px){${s} main:has(.shop-lijst-balk){padding-top:8px!important}}${s} .shop-lijst-balk{display:flex;align-items:center;gap:8px;min-height:44px;margin:0 0 6px}`
+    + `${s} .shop-lijst-balk>.shop-filter-knop{flex:none;min-height:44px;padding:0 16px!important;font-weight:600}${s} .shop-lijst-balk>select{flex:1 1 0;min-width:0!important;min-height:44px}`
+    + `${s} .shop-lijst-balk>.shop-pro-sortbar{flex:1 1 0;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;position:static;margin:0;padding:0;border:0;background:none}`
+    + `${s} .shop-lijst-balk>.shop-pro-sortbar::-webkit-scrollbar{display:none}${s} .shop-lijst-balk>.shop-pro-sortbar>*{flex:none}`
+    + `${s} .shop-lijst-balk .shop-pro-sortlabel,${s} .shop-lijst-balk .shop-pro-total{display:none}`
+    + `${s} .shop-lijst-regel{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:0 0 12px;font-size:13px;color:var(--shop-muted)}`
+    + (nieuw ? `@media (max-width:800px){${s} .shop-filter-dicht{display:none!important}}` : `@media (max-width:800px){${s} .shop-filter-dicht{display:none}}`);
 }
 
 /**
  * Vaste regels voor de warenhuissecties (tegels, productrij, campagneblok, blogkaarten, kop met pictogrammen).
  * Alleen klassen met shop-: geen invloed op winkels die deze secties niet gebruiken.
  */
-function storeCss(scope) {
+function storeCss(scope, nieuw) {
   const s = scope;
   return `${s} .shop-tiles{display:grid;grid-template-columns:repeat(var(--tiles,3),minmax(0,1fr));gap:16px}`
     + `${s} .shop-brands{display:grid;grid-template-columns:repeat(var(--tiles,6),minmax(0,1fr));gap:12px}`
@@ -199,12 +260,14 @@ function storeCss(scope) {
     + `${s} .shop-carousel-track>div>*{scroll-snap-align:start}`
     + `@media (max-width:1000px){${s} .shop-carousel-track>div{grid-auto-columns:calc((100% - 36px) / 3)}}`
     + `@media (max-width:640px){${s} .shop-carousel-track>div{grid-auto-columns:42%}}`
-    + `${s} .shop-carousel-btn{width:40px;height:40px;border:1px solid var(--shop-border);background:var(--shop-bg);color:var(--shop-text);cursor:pointer;border-radius:var(--shop-radius);font-size:18px;line-height:1}`
+    + (nieuw ? `${s} .shop-carousel-btn{display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--shop-border);background:var(--shop-bg);color:var(--shop-text);cursor:pointer;border-radius:min(var(--v-knop-hoek,var(--shop-radius)),22px)}` : `${s} .shop-carousel-btn{width:40px;height:40px;border:1px solid var(--shop-border);background:var(--shop-bg);color:var(--shop-text);cursor:pointer;border-radius:var(--shop-radius);font-size:18px;line-height:1}`)
     + `${s} .shop-carousel-btn:disabled{opacity:.35;cursor:default}`
-    + `${s} .shop-promo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:360px}`
-    + `${s} .shop-promo-full{position:relative;display:flex;align-items:center;min-height:380px;overflow:hidden}`
+    + (nieuw ? `${s} .shop-promo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:clamp(300px,30vw,420px)}${s} .shop-promo:has(.shop-uitstal-leeg){grid-template-columns:1fr;min-height:0}${s} .shop-promo:has(.shop-uitstal-leeg) .shop-promo-tekst{max-width:none}${s} .shop-uitstal-leeg{display:none}${s} .shop-promo-in{display:flex;align-items:flex-end;padding:clamp(24px,4vw,56px)}`
+      + `${s} .shop-promo-full{position:relative;display:flex;align-items:center;min-height:clamp(320px,32vw,460px);overflow:hidden}` : `${s} .shop-promo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:360px}`
+      + `${s} .shop-promo-full{position:relative;display:flex;align-items:center;min-height:380px;overflow:hidden}`)
     + `@media (max-width:760px){${s} .shop-promo{grid-template-columns:1fr}${s} .shop-promo-full{min-height:300px}}`
-    + `${s} .shop-collage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:16px}`
+    + (nieuw ? `${s} .shop-uitstal{position:relative;display:block;min-height:280px;background:#fff;color:#111;text-decoration:none;overflow:hidden}${s} .shop-uitstal img{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;padding:24px 24px 84px;object-fit:contain;transition:transform .5s cubic-bezier(.2,.7,.2,1)}${s} .shop-uitstal:hover img{transform:scale(1.02)}`
+      + `${s} .shop-uitstal-naam{position:absolute;left:20px;bottom:18px;right:190px;display:grid;font-size:15px;line-height:1.35}${s} .shop-uitstal-naam>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}${s} .shop-uitstal .shop-wcard-prijs{position:absolute;right:20px;bottom:20px}` : `${s} .shop-collage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:16px}`)
     + `${s} .shop-blog-grid{display:grid;grid-template-columns:repeat(var(--tiles,4),minmax(0,1fr));gap:24px}`
     + `@media (max-width:1000px){${s} .shop-blog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:560px){${s} .shop-blog-grid{grid-template-columns:1fr}}`
     + `${s} .shop-link-arrow{color:var(--shop-text);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}${s} .shop-link-arrow:hover{text-decoration:underline}`
@@ -212,10 +275,35 @@ function storeCss(scope) {
     + `${s} .shop-icon-badge{position:absolute;top:-6px;right:2px;background:var(--shop-accent);color:#fff;font-size:11px;font-weight:700;min-width:18px;height:18px;border-radius:9px;display:flex;align-items:center;justify-content:center;padding:0 4px}`
     + `@media (max-width:800px){${s} .shop-icon-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}`
     + `${s} .shop-store-search{flex:1 1 320px;min-width:0;max-width:680px}`
-    + `@media (max-width:800px){${s} .shop-store-search{order:5;flex-basis:100%;max-width:none}}`;
+    + `@media (max-width:800px){${s} .shop-store-search{order:5;flex-basis:100%;max-width:none}`
+    // Logo krijgt de ruimte die overblijft: de rij breekt niet af als het logo later binnenkomt.
+    + `${s} .shop-store-brand{flex:1 1 0;min-width:0;overflow:hidden}${s} .shop-store-brand img{max-width:100%;object-fit:contain;object-position:left center}${s} .shop-store-bar{gap:10px!important}${s} .shop-store-icons>*{gap:2px!important}}`
+    + `@media (max-width:360px){${s} .shop-store-icons .shop-icon-link{min-width:40px}}`;
 }
 
 // ── Toegang ─────────────────────────────────────────────────────────────────
+/**
+ * Winkelgegevens en thema die de server in de pagina zet (<script type="application/json" id="winkel-start">):
+ * { slug, shop, theme } of null. Niet met een voorbeeld- of toegangssleutel: dan telt alleen /theme.
+ */
+export function winkelStart(slug) {
+  try {
+    if (ses.get(accessKey(slug)) || ses.get(previewKey(slug)) || new URLSearchParams(window.location.search).get('preview')) return null;
+    const d = JSON.parse(document.getElementById('winkel-start')?.textContent || 'null');
+    return d && d.slug === slug && isObj(d.shop) && isObj(d.theme) ? d : null;
+  } catch { return null; }
+}
+/** Staat in de pagina dat de winkel dit niet gebruikt ('markten' of 'tests')? */
+export const startZonder = (slug, wat) => { const z = winkelStart(slug)?.zonder; return Array.isArray(z) && z.includes(wat); };
+/** De productlijst die met de pagina meekwam, alleen bij precies hetzelfde adres; anders null. */
+export function winkelLijst(slug, adres) {
+  try {
+    const l = window.nimbiWinkelLijst;
+    const vol = (u) => new URL(u, window.location.href).href;
+    return l && vol(l.url) === vol(adres) && winkelStart(slug) ? l.data : null;
+  } catch { return null; }
+}
+
 // Toegangssleutel (na het wachtwoord) en voorbeeldsleutel: alleen in sessionStorage (verdwijnt met het tabblad), nooit localStorage.
 const ses = { get: (k) => { try { return window.sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { if (v == null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, v); } catch { /* geen opslag */ } } };
 export const accessKey = (slug) => `nimbi-shop-access:${slug}`;

@@ -39,6 +39,15 @@ export function imagesFor(p, key) {
 }
 
 /**
+ * Variant die bij het openen van een product al gekozen is: de enige maat op voorraad binnen de startkleur
+ * (bij een product zonder kleurkeuze: binnen alle varianten). Zo hoeft de klant bij "One size" niets aan te klikken.
+ */
+export function firstVariant(p, key) {
+  const ok = variantsFor(p, key).filter((v) => v && v.in_stock);
+  return ok.length === 1 ? ok[0] : null;
+}
+
+/**
  * Variant na het wisselen van kleur: dezelfde maat in de nieuwe kleur als die te bestellen is (op voorraad, of
  * voorbestellen mag), anders de enige te bestellen variant van die kleur, anders geen (klant kiest zelf een maat).
  */

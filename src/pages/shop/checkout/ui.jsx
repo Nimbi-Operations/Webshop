@@ -1,20 +1,27 @@
 // Gedeelde stijl en hulpjes van de afrekenen-onderdelen (zelfde uitstraling als ShopPage.jsx), plus de
 // publieke instellingen van "afrekenen extra" (één keer per winkel geladen).
 import React, { useEffect, useState } from 'react';
+import { tNL } from '../../../i18n/tNL';
 import { applyAb } from '../service/abState';
 import { SHOP_SLUG, BASE_PATH } from '../../../config.js';
+import { INK, SUB } from '../front/vorm';
 
-export const INK = '#111'; export const SUB = '#6b7280'; export const LINE = '#e5e7eb'; export const BG = '#fafafa'; export const OK = '#166534'; export const RED = '#991b1b';
-export const btn = { background: INK, color: '#fff', border: 0, padding: '11px 18px', fontSize: 15, fontWeight: 600, cursor: 'pointer' };
-export const ghost = { background: '#fff', color: INK, border: `1px solid ${LINE}`, padding: '9px 14px', fontSize: 14, cursor: 'pointer' };
-export const input = { width: '100%', boxSizing: 'border-box', border: `1px solid ${LINE}`, padding: '10px 12px', fontSize: 15, background: '#fff', color: INK };
-export const label = { display: 'block', fontSize: 13, fontWeight: 600, color: INK, margin: '0 0 6px' };
-export const linkBtn = { background: 'none', border: 0, padding: 0, color: INK, textDecoration: 'underline', cursor: 'pointer', fontSize: 14 };
-export const eurText = (v) => (v == null ? '' : `€ ${Number(v).toFixed(2).replace('.', ',')}`);
+export { INK, SUB, LINE, BG, LIJN, OK, RED, btn, ghost, input, label, linkBtn, card, keuzeRegel } from '../front/vorm';
+export { euro as eurText } from '../front/geld';
 
-export function Err({ text }) { return text ? <div role="alert" style={{ background: '#fef2f2', color: RED, border: '1px solid #fecaca', padding: '10px 12px', margin: '12px 0', fontSize: 14 }}>{text}</div> : null; }
-export function Field({ name, children, hint }) {
-  return <label style={{ display: 'block', marginBottom: 12 }}><span style={label}>{name}</span>{children}{hint ? <span style={{ display: 'block', fontSize: 12, color: SUB, marginTop: 4 }}>{hint}</span> : null}</label>;
+export { Err, Field, FormErrors, Check, errText } from '../formFields'; // naam, hulptekst en fout bij het veld
+
+/**
+ * Melding in een testwinkel, gewoon in de pagina: boven in de winkelwagen en het afrekenen en bij de betaalknop. Zo ziet
+ * een bezoeker het voordat hij bestelt, en ligt er nooit iets over een knop.
+ */
+export function TestMelding({ info, betalen = false, style }) {
+  if (!info?.payments?.test) return null;
+  return (
+    <p className="shop-testmelding" role="note" style={{ margin: '0 0 20px', padding: '12px 14px', border: '1px solid #f0c36d', borderRadius: 6, background: '#fffbeb', color: '#7a3a0a', fontSize: 15, lineHeight: 1.45, fontWeight: 600, ...style }}>
+      {betalen ? tNL("Deze winkel staat in de testmodus: er wordt niets afgeschreven.") : tNL("Testwinkel: bestellingen worden niet echt betaald of verzonden.")}
+    </p>
+  );
 }
 
 const cache = new Map();

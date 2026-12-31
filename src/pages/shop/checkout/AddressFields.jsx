@@ -1,16 +1,20 @@
-// Adresvelden met postcodecheck (F6). Nederland + postcodecheck aan: eerst postcode en huisnummer,
+// Adresvelden met postcodecheck. Nederland + postcodecheck aan: eerst postcode en huisnummer,
 // straat en plaats vullen zich (via onze server en PDOK; het IP-adres van de klant gaat niet naar
 // derden) en blijven aanpasbaar. Lukt het niet of een ander land: gewoon zelf invullen.
+// prefix: het deel vóór de veldnaam in foutmeldingen van de API (bijv. shipping_address.), zie formFields.jsx.
 // value/onChange: { street, houseNr, houseNrExt, postcode, city } (zelfde velden als het afrekenen).
 
 import React, { useEffect, useRef, useState } from 'react';
 import { tNL } from '../../../i18n/tNL';
 import { SUB, OK, input, Field } from './ui';
+import { kies, nieuw } from '../front/vorm'; // vorige of nieuwe vorm van de winkel
 
-const g3 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12 };
+const g3 = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 12 }; // vorige vorm
+// Postcode, huisnummer en toevoeging horen naast elkaar, ook op een telefoon; straat en plaats krijgen de ruimte.
+const drie = { '--veldrij': 3 };
 const NL_PC = /^[1-9][0-9]{3}\s?[A-Za-z]{2}$/;
 
-export default function AddressFields({ api, lookup = false, country = 'NL', value, onChange }) {
+export default function AddressFields({ api, lookup = false, country = 'NL', value, onChange, prefix = '' }) {
   const v = value || {};
   const set = (k) => (e) => onChange({ ...v, [k]: e.target.value });
   const [status, setStatus] = useState(null); // null | 'busy' | 'found' | 'none' | 'error'
@@ -37,26 +41,27 @@ export default function AddressFields({ api, lookup = false, country = 'NL', val
   }, [on, v.postcode, v.houseNr]); // eslint-disable-line react-hooks/exhaustive-deps
   const hint = status === 'busy' ? tNL("Adres zoeken…") : status === 'found' ? tNL("Adres gevonden. Klopt het niet? Pas het gerust aan.")
     : status === 'none' ? tNL("We vinden dit adres niet. Vul straat en plaats zelf in.") : status === 'error' ? tNL("Adres zoeken lukt nu niet. Vul je adres zelf in.") : null;
-  const pcField = <Field name={tNL("Postcode")}><input style={input} required value={v.postcode || ''} onChange={set('postcode')} autoComplete="postal-code" /></Field>;
-  const nrField = <Field name={tNL("Huisnummer")}><input style={input} required={country === 'NL' || country === 'BE'} value={v.houseNr || ''} onChange={set('houseNr')} inputMode="numeric" autoComplete="address-line2" /></Field>;
+  const pcField = <Field name={tNL("Postcode")} field={`${prefix}postcode`}><input style={input} required value={v.postcode || ''} onChange={set('postcode')} autoComplete="postal-code" /></Field>;
+  const nrField = <Field name={tNL("Huisnummer")} field={`${prefix}houseNr`}><input style={input} required={country === 'NL' || country === 'BE'} value={v.houseNr || ''} onChange={set('houseNr')} inputMode="numeric" autoComplete="address-line2" /></Field>;
   const extField = adds.length > 0
     ? <Field name={tNL("Toevoeging")}><select style={input} value={v.houseNrExt || ''} onChange={set('houseNrExt')}><option value="">-</option>{adds.map((a) => <option key={a} value={a}>{a}</option>)}</select></Field>
     : <Field name={tNL("Toevoeging")}><input style={input} value={v.houseNrExt || ''} onChange={set('houseNrExt')} /></Field>;
-  const streetField = <Field name={tNL("Straat")}><input style={input} required value={v.street || ''} onChange={set('street')} autoComplete="address-line1" /></Field>;
-  const cityField = <Field name={tNL("Plaats")}><input style={input} required value={v.city || ''} onChange={set('city')} autoComplete="address-level2" /></Field>;
+  const streetField = <Field name={tNL("Straat")} field={`${prefix}street`}><input style={input} required value={v.street || ''} onChange={set('street')} autoComplete="address-line1" /></Field>;
+  const cityField = <Field name={tNL("Plaats")} field={`${prefix}city`}><input style={input} required value={v.city || ''} onChange={set('city')} autoComplete="address-level2" /></Field>;
   if (on) {
     return (
       <div>
-        <div style={g3}>{pcField}{nrField}{extField}</div>
-        {hint && <div role="status" style={{ fontSize: 13, color: status === 'found' ? OK : SUB, margin: '-4px 0 10px' }}>{hint}</div>}
-        <div style={g3}>{streetField}{cityField}</div>
+        <div className={nieuw() ? "shop-veldrij" : undefined} style={kies(g3, drie)}>{pcField}{nrField}{extField}</div>
+        {hint && <div role="status" style={{ fontSize: kies(13, 14), color: status === 'found' ? OK : SUB, margin: '-4px 0 10px' }}>{hint}</div>}
+        <div className={nieuw() ? "shop-veldrij shop-veldrij--smal1" : undefined} style={nieuw() ? undefined : g3}>{streetField}{cityField}</div>
       </div>
     );
   }
   return (
     <div>
-      <div style={g3}>{streetField}{nrField}{extField}</div>
-      <div style={g3}>{pcField}{cityField}</div>
+      {nieuw() && (streetField)}
+      <div className={nieuw() ? "shop-veldrij" : undefined} style={nieuw() ? undefined : g3}>{!nieuw() && (streetField)}{nrField}{extField}</div>
+      <div className={nieuw() ? "shop-veldrij" : undefined} style={nieuw() ? undefined : g3}>{pcField}{cityField}</div>
     </div>
   );
 }

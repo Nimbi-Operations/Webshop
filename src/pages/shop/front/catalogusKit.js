@@ -21,6 +21,30 @@ export function catalogFromQuery(query) {
   return { sel, extra: { min: num(q.get('min')), max: num(q.get('max')), attr } };
 }
 
+const FILTER_KEYS = ['merk', 'categorie', 'maat', 'kleur', 'min', 'max', 'kenmerk', 'sale', 'sort'];
+/**
+ * Omgekeerde van catalogFromQuery: de gekozen filters terug in het adres (zelfde namen), zodat terug, vernieuwen
+ * en een gedeelde link dezelfde selectie geven. Andere parameters (q, keuzehulp, utm_...) blijven staan.
+ * omitCategory: categorie die al in het pad staat (/categorie/...), die hoort niet nog eens in de query.
+ */
+export function catalogToSearch(search, sel, extra = {}, { omitCategory = null } = {}) {
+  const p = new URLSearchParams(search || '');
+  for (const k of FILTER_KEYS) p.delete(k);
+  const join = (list) => (list || []).map((x) => String(x)).filter(Boolean).join('|');
+  if (join(sel?.brand)) p.set('merk', join(sel.brand));
+  const cat = sel?.category?.[0];
+  if (cat && cat !== omitCategory) p.set('categorie', cat);
+  if (join(sel?.size)) p.set('maat', join(sel.size));
+  if (join(sel?.color)) p.set('kleur', join(sel.color));
+  if (extra.min) p.set('min', String(extra.min));
+  if (extra.max) p.set('max', String(extra.max));
+  if (extra.attr) p.set('kenmerk', extra.attr);
+  if (extra.sale) p.set('sale', '1');
+  if (extra.sort) p.set('sort', extra.sort);
+  const out = p.toString();
+  return out ? `?${out}` : '';
+}
+
 // ── Keuzehulp ────────────────────────────────────────────────────────────────
 /**
  * Filters van de gekozen antwoorden samenvoegen: merken, maten en kleuren bij elkaar; categorie en kenmerk van het
